@@ -73,6 +73,7 @@ public:
     float GetVaultThreatSignalStrength() const;
     CameraMode GetCameraMode() const;
     void SetCameraMode(CameraMode mode);
+    const char* GetCameraModeLabel() const;
     const char* GetNextVaultActionText() const;
     const char* GetVaultEndOverlayTitle() const;
     const char* GetVaultEndOverlaySubtitle() const;

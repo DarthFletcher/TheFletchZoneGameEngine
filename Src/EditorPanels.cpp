@@ -1833,13 +1833,14 @@ namespace EditorPanels
                     std::vector<HudLine> hudLines;
                     hudLines.reserve(14);
                     hudLines.push_back({ state == Engine::State::Paused ? "Game View (Paused)" : "Game View (Runtime)", IM_COL32(210, 218, 232, 255) });
-                    hudLines.push_back({ "Controls: RMB=Look  WASD=Move  Shift=Sprint  E=Interact", IM_COL32(162, 173, 188, 255) });
+                    hudLines.push_back({ "Controls: RMB=Look  WASD=Move  Shift=Sprint  E=Interact  C=Camera", IM_COL32(162, 173, 188, 255) });
                     hudLines.push_back({ "Controller: LS=Move  RS=Look  RT=Sprint  A=Interact", IM_COL32(142, 160, 182, 255) });
                     hudLines.push_back({ std::format("Input: hovered={} focused={} allow={}", hovered ? 1 : 0, focused ? 1 : 0, (runtimeActive && hovered && focused && !Engine::IsKeyboardCapturedByUI()) ? 1 : 0), IM_COL32(126, 141, 160, 255) });
                     if (g_engineInstance)
                     {
                         ::Game& game = g_engineInstance->GetGame();
                         const VaultMissionState missionState = game.GetVaultMissionState();
+                        hudLines.push_back({ std::format("Camera: {}", game.GetCameraModeLabel()), IM_COL32(184, 219, 255, 255) });
                         if (game.IsTutorialVault())
                         {
                             if (const char* tutorialHeader = game.GetVaultTutorialHeader())

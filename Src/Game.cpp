@@ -40,6 +40,9 @@ namespace
         float yaw = 0.0f;
         float pitch = 0.0f;
         float cameraHeight = 1.6f;
+        float thirdPersonDistance = 5.0f;
+        float thirdPersonHeight = 2.4f;
+        float thirdPersonLookHeight = 1.2f;
         bool initializedLook = false;
     };
 
@@ -168,7 +171,6 @@ namespace
             Logger::Log(LogLevel::Warning, std::format("RuntimeWorld refresh failed after {}.", reason), "[Game]");
         }
     }
-
     static RuntimeWorld* GetRuntimeWorldForGameplay()
     {
         return g_engineInstance ? &g_engineInstance->GetRuntimeWorld() : nullptr;
@@ -1391,6 +1393,11 @@ void Game::Update(float deltaTime) {
         default: SetVaultScannerMode(VaultScannerMode::Objectives); break;
         }
     }
+    const bool cameraCycleRequested = ImGui::IsKeyPressed(ImGuiKey_C, false) || input.IsKeyJustPressed('C');
+    if (cameraCycleRequested)
+    {
+        SetCameraMode(g_CameraMode == CameraMode::FirstPerson ? CameraMode::ThirdPerson : CameraMode::FirstPerson);
+    }
     if (g_VaultMission.state == VaultMissionState::Escaped || g_VaultMission.state == VaultMissionState::Failed)
     {
         if (g_VaultMission.state == VaultMissionState::Escaped && nextVaultRequested)
@@ -1559,27 +1566,53 @@ void Game::Update(float deltaTime) {
     }
 
     const DirectX::XMFLOAT3 updatedPlayerPosition = playerRuntimeTransform ? playerRuntimeTransform->position : playerInstance->position;
-    if (cameraRuntimeTransform)
+    DirectX::XMFLOAT3 cameraPosition{
+        updatedPlayerPosition.x,
+        updatedPlayerPosition.y + g_PlayerController.cameraHeight,
+        updatedPlayerPosition.z
+    };
+    DirectX::XMFLOAT3 cameraRotation{
+        g_PlayerController.pitch,
+        g_PlayerController.yaw,
+        0.0f
+    };
+    if (g_CameraMode == CameraMode::ThirdPerson)
     {
-        cameraRuntimeTransform->position = {
+        const DirectX::XMFLOAT3 playerForward{
+            std::sinf(g_PlayerController.yaw),
+            0.0f,
+            std::cosf(g_PlayerController.yaw)
+        };
+        cameraPosition = {
+            updatedPlayerPosition.x - playerForward.x * g_PlayerController.thirdPersonDistance,
+            updatedPlayerPosition.y + g_PlayerController.thirdPersonHeight,
+            updatedPlayerPosition.z - playerForward.z * g_PlayerController.thirdPersonDistance
+        };
+
+        const DirectX::XMFLOAT3 lookTarget{
             updatedPlayerPosition.x,
-            updatedPlayerPosition.y + g_PlayerController.cameraHeight,
+            updatedPlayerPosition.y + g_PlayerController.thirdPersonLookHeight,
             updatedPlayerPosition.z
         };
-        cameraRuntimeTransform->rotation.x = g_PlayerController.pitch;
-        cameraRuntimeTransform->rotation.y = g_PlayerController.yaw;
-        cameraRuntimeTransform->rotation.z = 0.0f;
+        const float lookDx = lookTarget.x - cameraPosition.x;
+        const float lookDy = lookTarget.y - cameraPosition.y;
+        const float lookDz = lookTarget.z - cameraPosition.z;
+        const float horizontalDistance = std::sqrt(lookDx * lookDx + lookDz * lookDz);
+        cameraRotation = {
+            std::atan2(lookDy, horizontalDistance),
+            std::atan2(lookDx, lookDz),
+            0.0f
+        };
+    }
+    if (cameraRuntimeTransform)
+    {
+        cameraRuntimeTransform->position = cameraPosition;
+        cameraRuntimeTransform->rotation = cameraRotation;
     }
     else
     {
-        mainCamera->position = {
-            updatedPlayerPosition.x,
-            updatedPlayerPosition.y + g_PlayerController.cameraHeight,
-            updatedPlayerPosition.z
-        };
-        mainCamera->rotation.x = g_PlayerController.pitch;
-        mainCamera->rotation.y = g_PlayerController.yaw;
-        mainCamera->rotation.z = 0.0f;
+        mainCamera->position = cameraPosition;
+        mainCamera->rotation = cameraRotation;
     }
 
     if (runtimeWorld)
@@ -2020,6 +2053,18 @@ void Game::SetCameraMode(CameraMode mode)
     default:
         g_CameraMode = CameraMode::FirstPerson;
         break;
+    }
+}
+
+const char* Game::GetCameraModeLabel() const
+{
+    switch (g_CameraMode)
+    {
+    case CameraMode::ThirdPerson: return "ThirdPerson";
+    case CameraMode::Tactical: return "Tactical";
+    case CameraMode::FirstPerson:
+    default:
+        return "FirstPerson";
     }
 }
 
