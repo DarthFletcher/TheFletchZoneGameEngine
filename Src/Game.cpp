@@ -81,6 +81,12 @@ namespace
         float pulseTimer = 0.0f;
     };
 
+    struct VaultThreatScannerState
+    {
+        bool hasSignal = false;
+        float strength = 0.0f;
+    };
+
 	// Note: these static variables are not thread safe, but that's fine since the game is single-threaded for now. If we ever need to support multiple threads, we can refactor these into a proper GameState class and add synchronization as needed.
     static PlayerController g_PlayerController{};
     static uint32_t g_InteractionTargetId = 0;
@@ -91,6 +97,8 @@ namespace
     static VaultContextHintState g_VaultContextHint{};
     static VaultMoodRuntimeState g_VaultMoodRuntime{};
     static VaultLordAudioPresenceState g_VaultLordAudioPresence{};
+    static VaultThreatScannerState g_VaultThreatScanner{};
+    static VaultScannerMode g_VaultScannerMode = VaultScannerMode::Objectives;
     static bool g_RuntimeWasPlaying = false;
     static bool g_PlayerFrozen = false;
     static std::string g_RuntimeLevelStartSnapshot;
@@ -864,6 +872,8 @@ namespace
         g_VaultMission = {};
         g_VaultPresentation = {};
         g_VaultScanner = {};
+        g_VaultThreatScanner = {};
+        g_VaultScannerMode = VaultScannerMode::Objectives;
         g_VaultContextHint = {};
         g_VaultMoodRuntime = {};
         g_VaultLordAudioPresence = {};
@@ -969,6 +979,7 @@ namespace
     static void UpdateVaultScannerState(const SceneInstance& playerInstance, const SceneInstance& cameraInstance)
     {
         g_VaultScanner = {};
+        g_VaultThreatScanner = {};
 
         DirectX::XMFLOAT3 targetPosition{};
         const char* targetLabel = nullptr;
@@ -978,16 +989,22 @@ namespace
         if (g_engineInstance)
         {
             const VaultLordSystem::ThreatSignal threatSignal = VaultLordSystem::FindStrongestThreatSignal(g_engineInstance->GetRuntimeWorld());
+            g_VaultThreatScanner.hasSignal = threatSignal.hasSignal;
+            g_VaultThreatScanner.strength = threatSignal.threatLevel;
             if (threatSignal.hasSignal)
             {
-                targetPosition = threatSignal.position;
-                targetLabel = threatSignal.discovered ? "Scanner: Threat Signal" : "Scanner: Unknown Signal";
-                scannerStrengthOverride = threatSignal.threatLevel;
-                foundTarget = true;
+                if (g_VaultScannerMode != VaultScannerMode::Objectives)
+                {
+                    targetPosition = threatSignal.position;
+                    targetLabel = threatSignal.discovered ? "Scanner: Threat Signal" : "Scanner: Unknown Signal";
+                    scannerStrengthOverride = threatSignal.threatLevel;
+                    foundTarget = true;
+                }
             }
         }
 
-        if (!foundTarget && g_VaultMission.state == VaultMissionState::ActivatingNodes)
+        if (!foundTarget && g_VaultScannerMode != VaultScannerMode::Threats &&
+            g_VaultMission.state == VaultMissionState::ActivatingNodes)
         {
             float bestDistSq = std::numeric_limits<float>::max();
             for (const VaultGameplayState::NodeBinding& nodeBinding : g_VaultState.nodes)
@@ -1047,7 +1064,8 @@ namespace
                 }
             }
         }
-        else if (!foundTarget && g_VaultMission.state == VaultMissionState::CoreUnlocked)
+        else if (!foundTarget && g_VaultScannerMode != VaultScannerMode::Threats &&
+            g_VaultMission.state == VaultMissionState::CoreUnlocked)
         {
             if (SceneInstance* core = FindInstanceById(g_VaultState.core.instanceId))
             {
@@ -1056,7 +1074,8 @@ namespace
                 foundTarget = true;
             }
         }
-        else if (!foundTarget && g_VaultMission.state == VaultMissionState::Completed)
+        else if (!foundTarget && g_VaultScannerMode != VaultScannerMode::Threats &&
+            g_VaultMission.state == VaultMissionState::Completed)
         {
             targetPosition = g_VaultState.exit.originalPosition;
             targetLabel = "Scanner: Exit";
@@ -1358,6 +1377,18 @@ void Game::Update(float deltaTime) {
     const bool restartRequested = ImGui::IsKeyPressed(ImGuiKey_R, false) || input.IsKeyJustPressed('R') || (gamepadConnected && input.IsGamepadButtonJustPressed(0, XINPUT_GAMEPAD_X));
     const bool nextVaultRequested = ImGui::IsKeyPressed(ImGuiKey_N, false) || input.IsKeyJustPressed('N') || (gamepadConnected && input.IsGamepadButtonJustPressed(0, XINPUT_GAMEPAD_A));
     const bool exitRequested = ImGui::IsKeyPressed(ImGuiKey_Enter, false) || input.IsKeyJustPressed(VK_RETURN) || (gamepadConnected && input.IsGamepadButtonJustPressed(0, XINPUT_GAMEPAD_B));
+    // Scanner mode cycle: Tab cycles Objectives -> Threats -> All -> Objectives
+    const bool scannerCycleRequested = ImGui::IsKeyPressed(ImGuiKey_Tab, false) || input.IsKeyJustPressed(VK_TAB);
+    if (scannerCycleRequested)
+    {
+        switch (g_VaultScannerMode)
+        {
+        case VaultScannerMode::Objectives: SetVaultScannerMode(VaultScannerMode::Threats); break;
+        case VaultScannerMode::Threats: SetVaultScannerMode(VaultScannerMode::All); break;
+        case VaultScannerMode::All: SetVaultScannerMode(VaultScannerMode::Objectives); break;
+        default: SetVaultScannerMode(VaultScannerMode::Objectives); break;
+        }
+    }
     if (g_VaultMission.state == VaultMissionState::Escaped || g_VaultMission.state == VaultMissionState::Failed)
     {
         if (g_VaultMission.state == VaultMissionState::Escaped && nextVaultRequested)
@@ -1938,6 +1969,36 @@ float Game::GetVaultScannerStrength() const
 float Game::GetVaultScannerDirectionAngleRadians() const
 {
     return g_VaultScanner.relativeAngleRadians;
+}
+
+VaultScannerMode Game::GetVaultScannerMode() const
+{
+    return g_VaultScannerMode;
+}
+
+void Game::SetVaultScannerMode(VaultScannerMode mode)
+{
+    switch (mode)
+    {
+    case VaultScannerMode::Objectives:
+    case VaultScannerMode::Threats:
+    case VaultScannerMode::All:
+        g_VaultScannerMode = mode;
+        break;
+    default:
+        g_VaultScannerMode = VaultScannerMode::Objectives;
+        break;
+    }
+}
+
+bool Game::HasVaultThreatSignal() const
+{
+    return g_VaultThreatScanner.hasSignal;
+}
+
+float Game::GetVaultThreatSignalStrength() const
+{
+    return g_VaultThreatScanner.strength;
 }
 
 // Returns the text for the next vault action prompt, which is shown when the player has successfully escaped the current vault mission and there is a subsequent vault available to advance to. If there is no next vault available or if the current mission state does not allow advancing, it returns nullptr, indicating that no prompt should be shown.

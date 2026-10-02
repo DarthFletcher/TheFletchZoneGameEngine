@@ -1838,7 +1838,7 @@ namespace EditorPanels
                     hudLines.push_back({ std::format("Input: hovered={} focused={} allow={}", hovered ? 1 : 0, focused ? 1 : 0, (runtimeActive && hovered && focused && !Engine::IsKeyboardCapturedByUI()) ? 1 : 0), IM_COL32(126, 141, 160, 255) });
                     if (g_engineInstance)
                     {
-                        const ::Game& game = g_engineInstance->GetGame();
+                        ::Game& game = g_engineInstance->GetGame();
                         const VaultMissionState missionState = game.GetVaultMissionState();
                         if (game.IsTutorialVault())
                         {
@@ -1866,6 +1866,24 @@ namespace EditorPanels
                             hudLines.push_back({ "Exit Open - Reach the Gate", IM_COL32(143, 255, 184, 255) });
                         else if (missionState == VaultMissionState::Failed)
                             hudLines.push_back({ "System Failure - Press R to Retry", IM_COL32(255, 107, 82, 255) });
+                        // Show current scanner mode in HUD (uppercase)
+                        {
+                            const VaultScannerMode mode = game.GetVaultScannerMode();
+                            const char* modeLabel = "OBJECTIVES";
+                            switch (mode)
+                            {
+                            case VaultScannerMode::Objectives: modeLabel = "OBJECTIVES"; break;
+                            case VaultScannerMode::Threats: modeLabel = "THREATS"; break;
+                            case VaultScannerMode::All: modeLabel = "ALL"; break;
+                            }
+                            hudLines.push_back({ std::format("SCANNER: {}", modeLabel), IM_COL32(184, 219, 255, 255) });
+                        }
+                        // Always show vault lord threat strength as its own readout when present
+                        if (game.HasVaultThreatSignal())
+                        {
+                            const float threatStrength = game.GetVaultThreatSignalStrength();
+                            hudLines.push_back({ std::format("Threat Signal: {:0.0f}%", threatStrength * 100.0f), IM_COL32(255, 168, 126, 255) });
+                        }
                     }
                     if (g_engineInstance && g_engineInstance->GetGame().HasInteractionTarget())
                         hudLines.push_back({ g_engineInstance->GetGame().GetInteractionPrompt(), IM_COL32(255, 235, 115, 255) });
@@ -1929,7 +1947,7 @@ namespace EditorPanels
 
                     if (g_engineInstance)
                     {
-                        const ::Game& game = g_engineInstance->GetGame();
+                        ::Game& game = g_engineInstance->GetGame();
                         gameDraw->PushClipRect(imageMin, imageMax, true);
 
                         if (const char* progressionLabel = game.GetVaultProgressionLabel())
@@ -1943,11 +1961,36 @@ namespace EditorPanels
                                 6.0f);
                             gameDraw->AddText(labelPos, colorFromMood(moodSecondary, 1.0f), progressionLabel);
 
+                            const ImVec2 scannerModePos(imageMax.x - 236.0f - 18.0f, labelPos.y + 26.0f);
+                            ImGui::SetCursorScreenPos(scannerModePos);
+                            ImGui::PushID("VaultScannerMode");
+                            auto drawScannerModeButton = [&](const char* label, VaultScannerMode mode, float width)
+                            {
+                                const bool selected = game.GetVaultScannerMode() == mode;
+                                if (selected)
+                                {
+                                    ImGui::PushStyleColor(ImGuiCol_Button, moodAccent);
+                                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, moodSecondary);
+                                }
+                                if (ImGui::Button(label, ImVec2(width, 22.0f)))
+                                    game.SetVaultScannerMode(mode);
+                                if (selected)
+                                    ImGui::PopStyleColor(2);
+                            };
+                            drawScannerModeButton("Objectives", VaultScannerMode::Objectives, 86.0f);
+                            ImGui::SameLine(0.0f, 4.0f);
+                            drawScannerModeButton("Threats", VaultScannerMode::Threats, 72.0f);
+                            ImGui::SameLine(0.0f, 4.0f);
+                            drawScannerModeButton("All", VaultScannerMode::All, 44.0f);
+                            ImGui::PopID();
+
                             if (game.HasVaultScannerTarget())
                             {
                                 const float scannerWidth = 236.0f;
-                                const float scannerHeight = 194.0f;
-                                const ImVec2 scannerMin(imageMax.x - scannerWidth - 18.0f, labelPos.y + 26.0f);
+                                const bool showSecondaryThreat = game.HasVaultThreatSignal() &&
+                                    game.GetVaultScannerMode() == VaultScannerMode::Objectives;
+                                const float scannerHeight = showSecondaryThreat ? 216.0f : 194.0f;
+                                const ImVec2 scannerMin(imageMax.x - scannerWidth - 18.0f, labelPos.y + 54.0f);
                                 const ImVec2 scannerMax(scannerMin.x + scannerWidth, scannerMin.y + scannerHeight);
                                 const ImVec2 scannerCenter(scannerMin.x + scannerWidth * 0.5f, scannerMin.y + 76.0f);
                                 const float relativeAngle = game.GetVaultScannerDirectionAngleRadians();
@@ -1969,6 +2012,9 @@ namespace EditorPanels
                                 const std::string strengthText = threatSignal
                                     ? std::format("Threat {:0.0f}%%", strength * 100.0f)
                                     : std::format("Strength {:0.0f}%%", strength * 100.0f);
+                                const std::string secondaryThreatText = showSecondaryThreat
+                                    ? std::format("Threat Signal: {:0.0f}%%", game.GetVaultThreatSignalStrength() * 100.0f)
+                                    : std::string{};
                                 const ImU32 scannerAccentColor = threatSignal
                                     ? IM_COL32(190, 82, 255, 255)
                                     : colorFromMood(moodAccent, 1.0f);
@@ -2021,10 +2067,14 @@ namespace EditorPanels
 
                                 const ImVec2 distancePos(scannerMin.x + 16.0f, scannerMin.y + 134.0f);
                                 const ImVec2 strengthPos(scannerMin.x + 16.0f, scannerMin.y + 156.0f);
-                                const ImVec2 meterMin(scannerMin.x + 16.0f, scannerMin.y + 172.0f);
-                                const ImVec2 meterMax(scannerMax.x - 16.0f, scannerMin.y + 184.0f);
+                                const ImVec2 threatPos(scannerMin.x + 16.0f, scannerMin.y + 178.0f);
+                                const float meterY = showSecondaryThreat ? 194.0f : 172.0f;
+                                const ImVec2 meterMin(scannerMin.x + 16.0f, scannerMin.y + meterY);
+                                const ImVec2 meterMax(scannerMax.x - 16.0f, scannerMin.y + meterY + 12.0f);
                                 gameDraw->AddText(distancePos, IM_COL32(238, 245, 255, 255), distanceText.c_str());
                                 gameDraw->AddText(strengthPos, threatSignal ? IM_COL32(255, 168, 126, static_cast<int>(186.0f + 69.0f * (0.4f + 0.6f * audioPulse) * strength)) : IM_COL32(176, 192, 214, static_cast<int>(168.0f + 87.0f * (0.4f + 0.6f * audioPulse) * strength)), strengthText.c_str());
+                                if (showSecondaryThreat)
+                                    gameDraw->AddText(threatPos, IM_COL32(210, 118, 255, 235), secondaryThreatText.c_str());
                                 gameDraw->AddRectFilled(meterMin, meterMax, IM_COL32(18, 24, 38, 200), 4.0f);
                                 const float meterFill = (meterMax.x - meterMin.x - 2.0f) * strength;
                                 gameDraw->AddRectFilled(

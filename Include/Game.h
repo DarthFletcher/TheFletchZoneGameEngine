@@ -12,6 +12,13 @@ enum class VaultMissionState : uint8_t
     Failed
 };
 
+enum class VaultScannerMode : uint8_t
+{
+    Objectives = 0,
+    Threats,
+    All
+};
+
 class Game {
 public:
     bool Initialize(); // ✅ Ensure it matches the cpp function signature
@@ -53,6 +60,10 @@ public:
     float GetVaultScannerDistance() const;
     float GetVaultScannerStrength() const;
     float GetVaultScannerDirectionAngleRadians() const;
+    VaultScannerMode GetVaultScannerMode() const;
+    void SetVaultScannerMode(VaultScannerMode mode);
+    bool HasVaultThreatSignal() const;
+    float GetVaultThreatSignalStrength() const;
     const char* GetNextVaultActionText() const;
     const char* GetVaultEndOverlayTitle() const;
     const char* GetVaultEndOverlaySubtitle() const;

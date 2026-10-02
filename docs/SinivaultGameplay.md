@@ -287,6 +287,14 @@ Current Vault Lord scanner language:
 - scanner visuals shift toward red/purple interference
 - scanner sweep jitter and glitch lines increase under threat
 
+Scanner modes control target selection without changing runtime discovery, node state, Vault Lord state, or mission logic:
+
+- `Objectives` targets nodes, the core, or the exit and is the default mode
+- `Threats` targets the strongest current Vault Lord signal
+- `All` uses the combined priority, with a current threat signal taking priority over the current objective
+
+`Objectives` continues to show the strongest nearby `Threat Signal` strength as a separate readout, so navigation guidance remains available without hiding nearby danger.
+
 Expected target priority while activating nodes:
 
 1. active Vault Lord threat signal

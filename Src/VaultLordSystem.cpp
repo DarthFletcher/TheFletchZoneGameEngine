@@ -73,7 +73,8 @@ namespace VaultLordSystem
             if (!transform)
                 continue;
 
-            if (!signal.hasSignal || vaultLord.threatLevel > signal.threatLevel)
+            if (!signal.hasSignal || vaultLord.threatLevel > signal.threatLevel ||
+                (vaultLord.threatLevel == signal.threatLevel && entityId < signal.entity))
             {
                 signal.hasSignal = true;
                 signal.entity = entityId;
