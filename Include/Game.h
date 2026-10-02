@@ -19,6 +19,13 @@ enum class VaultScannerMode : uint8_t
     All
 };
 
+enum class CameraMode : uint8_t
+{
+    FirstPerson = 0,
+    ThirdPerson,
+    Tactical
+};
+
 class Game {
 public:
     bool Initialize(); // ✅ Ensure it matches the cpp function signature
@@ -64,6 +71,8 @@ public:
     void SetVaultScannerMode(VaultScannerMode mode);
     bool HasVaultThreatSignal() const;
     float GetVaultThreatSignalStrength() const;
+    CameraMode GetCameraMode() const;
+    void SetCameraMode(CameraMode mode);
     const char* GetNextVaultActionText() const;
     const char* GetVaultEndOverlayTitle() const;
     const char* GetVaultEndOverlaySubtitle() const;

@@ -99,6 +99,7 @@ namespace
     static VaultLordAudioPresenceState g_VaultLordAudioPresence{};
     static VaultThreatScannerState g_VaultThreatScanner{};
     static VaultScannerMode g_VaultScannerMode = VaultScannerMode::Objectives;
+    static CameraMode g_CameraMode = CameraMode::FirstPerson;
     static bool g_RuntimeWasPlaying = false;
     static bool g_PlayerFrozen = false;
     static std::string g_RuntimeLevelStartSnapshot;
@@ -874,6 +875,7 @@ namespace
         g_VaultScanner = {};
         g_VaultThreatScanner = {};
         g_VaultScannerMode = VaultScannerMode::Objectives;
+        g_CameraMode = CameraMode::FirstPerson;
         g_VaultContextHint = {};
         g_VaultMoodRuntime = {};
         g_VaultLordAudioPresence = {};
@@ -1999,6 +2001,26 @@ bool Game::HasVaultThreatSignal() const
 float Game::GetVaultThreatSignalStrength() const
 {
     return g_VaultThreatScanner.strength;
+}
+
+CameraMode Game::GetCameraMode() const
+{
+    return g_CameraMode;
+}
+
+void Game::SetCameraMode(CameraMode mode)
+{
+    switch (mode)
+    {
+    case CameraMode::FirstPerson:
+    case CameraMode::ThirdPerson:
+    case CameraMode::Tactical:
+        g_CameraMode = mode;
+        break;
+    default:
+        g_CameraMode = CameraMode::FirstPerson;
+        break;
+    }
 }
 
 // Returns the text for the next vault action prompt, which is shown when the player has successfully escaped the current vault mission and there is a subsequent vault available to advance to. If there is no next vault available or if the current mission state does not allow advancing, it returns nullptr, indicating that no prompt should be shown.
