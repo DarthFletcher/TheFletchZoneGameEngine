@@ -103,6 +103,7 @@ namespace
     static VaultThreatScannerState g_VaultThreatScanner{};
     static VaultScannerMode g_VaultScannerMode = VaultScannerMode::Objectives;
     static CameraMode g_CameraMode = CameraMode::FirstPerson;
+    static bool g_CameraCycleLatched = false;
     static bool g_RuntimeWasPlaying = false;
     static bool g_PlayerFrozen = false;
     static std::string g_RuntimeLevelStartSnapshot;
@@ -878,6 +879,7 @@ namespace
         g_VaultThreatScanner = {};
         g_VaultScannerMode = VaultScannerMode::Objectives;
         g_CameraMode = CameraMode::FirstPerson;
+        g_CameraCycleLatched = false;
         g_VaultContextHint = {};
         g_VaultMoodRuntime = {};
         g_VaultLordAudioPresence = {};
@@ -1393,11 +1395,15 @@ void Game::Update(float deltaTime) {
         default: SetVaultScannerMode(VaultScannerMode::Objectives); break;
         }
     }
+    const bool cameraKeyDown = ImGui::IsKeyDown(ImGuiKey_C) || input.IsKeyPressed('C');
     const bool cameraCycleRequested = ImGui::IsKeyPressed(ImGuiKey_C, false) || input.IsKeyJustPressed('C');
-    if (cameraCycleRequested)
+    if (cameraCycleRequested && !g_CameraCycleLatched)
     {
         SetCameraMode(g_CameraMode == CameraMode::FirstPerson ? CameraMode::ThirdPerson : CameraMode::FirstPerson);
+        g_CameraCycleLatched = true;
     }
+    if (!cameraKeyDown)
+        g_CameraCycleLatched = false;
     if (g_VaultMission.state == VaultMissionState::Escaped || g_VaultMission.state == VaultMissionState::Failed)
     {
         if (g_VaultMission.state == VaultMissionState::Escaped && nextVaultRequested)
