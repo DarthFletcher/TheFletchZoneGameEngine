@@ -3230,6 +3230,8 @@ namespace UI {
              }
 
              ImGui::Separator();
+             ImGui::MenuItem("Command Strip", nullptr, &g_showCommandStrip);
+             ImGui::Separator();
 
              if (ImGui::MenuItem("VSync", nullptr, vsyncEnabled)) {
                  vsyncEnabled = !vsyncEnabled;
