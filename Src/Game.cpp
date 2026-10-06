@@ -41,9 +41,9 @@ namespace
         float pitch = 0.0f;
         float firstPersonHeight = 1.45f;
         float firstPersonPitch = 0.0f;
-        float thirdPersonDistance = 3.25f;
-        float thirdPersonHeight = 1.70f;
-        float thirdPersonLookHeight = 1.00f;
+        float thirdPersonDistance = 4.25f;
+        float thirdPersonHeight = 2.10f;
+        float thirdPersonLookHeight = 1.20f;
         bool initializedLook = false;
     };
 
