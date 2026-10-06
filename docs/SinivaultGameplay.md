@@ -329,6 +329,16 @@ While a special node is stabilizing, the scanner uses its corresponding `Scanner
 
 ---
 
+## Hybrid camera follow-up
+
+Current camera roles are intentionally separated:
+
+- `FirstPerson` provides the immersive forward view
+- `ThirdPerson` provides the close chase view
+- `Tactical` is reserved for a higher, farther situational view
+
+TODO: make the interaction prompt camera-aware. In Third Person, a prompt can clip or move off-screen when the player is very close to a node. Interaction distance should continue to come from the runtime player, while prompt placement should use the active camera and a screen-safe HUD region.
+
 ## Presentation and tutorial feedback
 
 Presentation helpers live in `VaultPresentation`.
