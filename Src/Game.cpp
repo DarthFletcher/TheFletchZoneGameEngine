@@ -39,10 +39,11 @@ namespace
         float lookSensitivity = 0.0018f;
         float yaw = 0.0f;
         float pitch = 0.0f;
-        float cameraHeight = 1.6f;
-        float thirdPersonDistance = 5.0f;
-        float thirdPersonHeight = 2.4f;
-        float thirdPersonLookHeight = 1.2f;
+        float firstPersonHeight = 1.45f;
+        float firstPersonPitch = 0.0f;
+        float thirdPersonDistance = 3.25f;
+        float thirdPersonHeight = 1.70f;
+        float thirdPersonLookHeight = 1.00f;
         bool initializedLook = false;
     };
 
@@ -1450,7 +1451,7 @@ void Game::Update(float deltaTime) {
     if (!g_PlayerController.initializedLook)
     {
         g_PlayerController.yaw = playerInstance->rotation.y;
-        g_PlayerController.pitch = mainCamera->rotation.x;
+        g_PlayerController.pitch = g_PlayerController.firstPersonPitch;
         g_PlayerController.initializedLook = true;
     }
 
@@ -1574,7 +1575,7 @@ void Game::Update(float deltaTime) {
     const DirectX::XMFLOAT3 updatedPlayerPosition = playerRuntimeTransform ? playerRuntimeTransform->position : playerInstance->position;
     DirectX::XMFLOAT3 cameraPosition{
         updatedPlayerPosition.x,
-        updatedPlayerPosition.y + g_PlayerController.cameraHeight,
+        updatedPlayerPosition.y + g_PlayerController.firstPersonHeight,
         updatedPlayerPosition.z
     };
     DirectX::XMFLOAT3 cameraRotation{
