@@ -44,6 +44,11 @@ namespace
         float thirdPersonDistance = 4.25f;
         float thirdPersonHeight = 2.10f;
         float thirdPersonLookHeight = 1.20f;
+        float thirdPersonFollowSpeed = 8.0f;
+        float thirdPersonRotationSpeed = 10.0f;
+        DirectX::XMFLOAT3 smoothedCameraPosition{};
+        DirectX::XMFLOAT3 smoothedCameraRotation{};
+        bool cameraFollowInitialized = false;
         bool initializedLook = false;
     };
 
@@ -1610,6 +1615,31 @@ void Game::Update(float deltaTime) {
             std::atan2(lookDx, lookDz),
             0.0f
         };
+
+        const float positionAlpha = 1.0f - std::exp(-g_PlayerController.thirdPersonFollowSpeed * deltaTime);
+        const float rotationAlpha = 1.0f - std::exp(-g_PlayerController.thirdPersonRotationSpeed * deltaTime);
+        if (!g_PlayerController.cameraFollowInitialized)
+        {
+            g_PlayerController.smoothedCameraPosition = cameraPosition;
+            g_PlayerController.smoothedCameraRotation = cameraRotation;
+            g_PlayerController.cameraFollowInitialized = true;
+        }
+        else
+        {
+            g_PlayerController.smoothedCameraPosition.x = std::lerp(g_PlayerController.smoothedCameraPosition.x, cameraPosition.x, positionAlpha);
+            g_PlayerController.smoothedCameraPosition.y = std::lerp(g_PlayerController.smoothedCameraPosition.y, cameraPosition.y, positionAlpha);
+            g_PlayerController.smoothedCameraPosition.z = std::lerp(g_PlayerController.smoothedCameraPosition.z, cameraPosition.z, positionAlpha);
+
+            g_PlayerController.smoothedCameraRotation.x = std::lerp(g_PlayerController.smoothedCameraRotation.x, cameraRotation.x, rotationAlpha);
+            g_PlayerController.smoothedCameraRotation.y += NormalizeAngleRadians(cameraRotation.y - g_PlayerController.smoothedCameraRotation.y) * rotationAlpha;
+            g_PlayerController.smoothedCameraRotation.z = 0.0f;
+        }
+        cameraPosition = g_PlayerController.smoothedCameraPosition;
+        cameraRotation = g_PlayerController.smoothedCameraRotation;
+    }
+    else
+    {
+        g_PlayerController.cameraFollowInitialized = false;
     }
     if (cameraRuntimeTransform)
     {
@@ -2050,6 +2080,7 @@ CameraMode Game::GetCameraMode() const
 
 void Game::SetCameraMode(CameraMode mode)
 {
+    const CameraMode previousMode = g_CameraMode;
     switch (mode)
     {
     case CameraMode::FirstPerson:
@@ -2061,6 +2092,8 @@ void Game::SetCameraMode(CameraMode mode)
         g_CameraMode = CameraMode::FirstPerson;
         break;
     }
+    if (g_CameraMode != previousMode)
+        g_PlayerController.cameraFollowInitialized = false;
 }
 
 const char* Game::GetCameraModeLabel() const
