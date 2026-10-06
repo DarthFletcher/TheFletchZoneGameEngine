@@ -46,6 +46,9 @@ namespace
         float thirdPersonLookHeight = 1.20f;
         float thirdPersonFollowSpeed = 8.0f;
         float thirdPersonRotationSpeed = 10.0f;
+        float tacticalDistance = 8.5f;
+        float tacticalHeight = 5.5f;
+        float tacticalLookHeight = 0.8f;
         DirectX::XMFLOAT3 smoothedCameraPosition{};
         DirectX::XMFLOAT3 smoothedCameraRotation{};
         bool cameraFollowInitialized = false;
@@ -1405,7 +1408,13 @@ void Game::Update(float deltaTime) {
     const bool cameraCycleRequested = ImGui::IsKeyPressed(ImGuiKey_C, false) || input.IsKeyJustPressed('C');
     if (cameraCycleRequested && !g_CameraCycleLatched)
     {
-        SetCameraMode(g_CameraMode == CameraMode::FirstPerson ? CameraMode::ThirdPerson : CameraMode::FirstPerson);
+        switch (g_CameraMode)
+        {
+        case CameraMode::FirstPerson: SetCameraMode(CameraMode::ThirdPerson); break;
+        case CameraMode::ThirdPerson: SetCameraMode(CameraMode::Tactical); break;
+        case CameraMode::Tactical:
+        default: SetCameraMode(CameraMode::FirstPerson); break;
+        }
         g_CameraCycleLatched = true;
     }
     if (!cameraKeyDown)
@@ -1588,22 +1597,28 @@ void Game::Update(float deltaTime) {
         g_PlayerController.yaw,
         0.0f
     };
-    if (g_CameraMode == CameraMode::ThirdPerson)
+    if (g_CameraMode == CameraMode::ThirdPerson || g_CameraMode == CameraMode::Tactical)
     {
+        const bool tacticalCamera = g_CameraMode == CameraMode::Tactical;
+        const float followDistance = tacticalCamera ? g_PlayerController.tacticalDistance : g_PlayerController.thirdPersonDistance;
+        const float followHeight = tacticalCamera ? g_PlayerController.tacticalHeight : g_PlayerController.thirdPersonHeight;
+        const float lookHeight = tacticalCamera ? g_PlayerController.tacticalLookHeight : g_PlayerController.thirdPersonLookHeight;
+        const float followSpeed = tacticalCamera ? 10.0f : g_PlayerController.thirdPersonFollowSpeed;
+        const float rotationSpeed = tacticalCamera ? 10.0f : g_PlayerController.thirdPersonRotationSpeed;
         const DirectX::XMFLOAT3 playerForward{
             std::sinf(g_PlayerController.yaw),
             0.0f,
             std::cosf(g_PlayerController.yaw)
         };
         cameraPosition = {
-            updatedPlayerPosition.x - playerForward.x * g_PlayerController.thirdPersonDistance,
-            updatedPlayerPosition.y + g_PlayerController.thirdPersonHeight,
-            updatedPlayerPosition.z - playerForward.z * g_PlayerController.thirdPersonDistance
+            updatedPlayerPosition.x - playerForward.x * followDistance,
+            updatedPlayerPosition.y + followHeight,
+            updatedPlayerPosition.z - playerForward.z * followDistance
         };
 
         const DirectX::XMFLOAT3 lookTarget{
             updatedPlayerPosition.x,
-            updatedPlayerPosition.y + g_PlayerController.thirdPersonLookHeight,
+            updatedPlayerPosition.y + lookHeight,
             updatedPlayerPosition.z
         };
         const float lookDx = lookTarget.x - cameraPosition.x;
@@ -1616,8 +1631,8 @@ void Game::Update(float deltaTime) {
             0.0f
         };
 
-        const float positionAlpha = 1.0f - std::exp(-g_PlayerController.thirdPersonFollowSpeed * deltaTime);
-        const float rotationAlpha = 1.0f - std::exp(-g_PlayerController.thirdPersonRotationSpeed * deltaTime);
+        const float positionAlpha = 1.0f - std::exp(-followSpeed * deltaTime);
+        const float rotationAlpha = 1.0f - std::exp(-rotationSpeed * deltaTime);
         if (!g_PlayerController.cameraFollowInitialized)
         {
             g_PlayerController.smoothedCameraPosition = cameraPosition;
