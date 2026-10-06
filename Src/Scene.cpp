@@ -399,8 +399,9 @@ namespace
         const auto& instances = Scene::GetInstances();
         for (size_t i = 0; i < instances.size(); ++i)
         {
-            if (!instances[i].visible || !Scene::IsInstanceActiveInHierarchy(instances[i].instanceId) ||
-                !IsRenderablePrimitive(instances[i].primitive))
+            const bool isCameraProxy = instances[i].camera.enabled;
+            if (!Scene::IsInstanceActiveInHierarchy(instances[i].instanceId) ||
+                (!isCameraProxy && (!instances[i].visible || !IsRenderablePrimitive(instances[i].primitive))))
                 continue;
 
             float t = 0.0f;
