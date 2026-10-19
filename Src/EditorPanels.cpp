@@ -767,7 +767,7 @@ namespace EditorPanels
         const XMVECTOR clip = XMVector4Transform(pos, XMMatrixMultiply(view, proj));
 
         const float w = XMVectorGetW(clip);
-        if (fabsf(w) < 1e-6f)
+        if (w <= 1e-6f)
             return false;
 
         const float ndcX = XMVectorGetX(clip) / w;
@@ -4777,13 +4777,30 @@ namespace EditorPanels
         if (!ProjectWorldToSceneScreen(targetWorld, camera, imageMin, imageSize, targetScreen))
             return;
 
+        const float safeMarginX = (std::min)(24.0f, (std::max)(0.0f, imageSize.x * 0.5f));
+        const float safeMarginY = (std::min)(24.0f, (std::max)(0.0f, imageSize.y * 0.5f));
+        const ImVec2 safeMin(imageMin.x + safeMarginX, imageMin.y + safeMarginY);
+        const ImVec2 safeMax(imageMin.x + (std::max)(0.0f, imageSize.x - safeMarginX), imageMin.y + (std::max)(0.0f, imageSize.y - safeMarginY));
+        targetScreen.x = (std::clamp)(targetScreen.x, safeMin.x, safeMax.x);
+        targetScreen.y = (std::clamp)(targetScreen.y, safeMin.y, safeMax.y);
+
         constexpr float kRadius = 16.0f;
         const ImU32 ringColor = IM_COL32(255, 214, 102, 235);
         const ImU32 fillColor = IM_COL32(255, 214, 102, 38);
         drawList->AddCircleFilled(targetScreen, kRadius - 5.0f, fillColor, 24);
         drawList->AddCircle(targetScreen, kRadius, ringColor, 24, 2.5f);
         drawList->AddCircle(targetScreen, kRadius + 6.0f, IM_COL32(32, 24, 10, 220), 24, 1.5f);
-        drawList->AddText(ImVec2(targetScreen.x + 18.0f, targetScreen.y - 8.0f), ringColor, game.GetInteractionActionLabel());
+
+        const char* actionLabel = game.GetInteractionActionLabel();
+        const ImVec2 labelSize = ImGui::CalcTextSize(actionLabel ? actionLabel : "");
+        const float labelGap = 18.0f;
+        const float labelRightX = targetScreen.x + labelGap;
+        const float labelLeftX = targetScreen.x - labelGap - labelSize.x;
+        const float labelX = labelRightX + labelSize.x <= imageMin.x + imageSize.x - 12.0f
+            ? labelRightX
+            : (std::max)(imageMin.x + 12.0f, labelLeftX);
+        const float labelY = (std::clamp)(targetScreen.y - 8.0f, imageMin.y + 8.0f, imageMin.y + imageSize.y - labelSize.y - 8.0f);
+        drawList->AddText(ImVec2(labelX, labelY), ringColor, actionLabel ? actionLabel : "Interact");
     }
 
     static void SetInstanceAsMainCamera(SceneInstance* selected)

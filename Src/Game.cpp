@@ -40,7 +40,7 @@ namespace
         float yaw = 0.0f;
         float pitch = 0.0f;
         float firstPersonHeight = 1.45f;
-        float firstPersonPitch = 0.0f;
+        float firstPersonPitch = -DirectX::XMConvertToRadians(10.0f);
         float thirdPersonDistance = 4.25f;
         float thirdPersonHeight = 2.10f;
         float thirdPersonLookHeight = 1.20f;
@@ -1626,7 +1626,9 @@ void Game::Update(float deltaTime) {
         const float lookDz = lookTarget.z - cameraPosition.z;
         const float horizontalDistance = std::sqrt(lookDx * lookDx + lookDz * lookDz);
         cameraRotation = {
-            std::atan2(lookDy, horizontalDistance),
+            tacticalCamera
+                ? -std::atan2(lookDy, horizontalDistance)
+                : std::atan2(lookDy, horizontalDistance),
             std::atan2(lookDx, lookDz),
             0.0f
         };
@@ -2108,7 +2110,15 @@ void Game::SetCameraMode(CameraMode mode)
         break;
     }
     if (g_CameraMode != previousMode)
+    {
+        // Tactical uses its own downward camera pitch. Do not carry the
+        // gameplay look pitch accumulated while Tactical was active into
+        // First Person; preserve yaw so horizontal facing remains continuous.
+        if (g_CameraMode == CameraMode::FirstPerson && previousMode == CameraMode::Tactical)
+            g_PlayerController.pitch = g_PlayerController.firstPersonPitch;
+
         g_PlayerController.cameraFollowInitialized = false;
+    }
 }
 
 const char* Game::GetCameraModeLabel() const
