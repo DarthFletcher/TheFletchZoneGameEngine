@@ -11,6 +11,10 @@ extern Engine* g_engineInstance;
 
 // --- Device loss / frame contract glue (Graphics core) --------------------------------
 
+// Recreates the complete Graphics subsystem after device removal or reset.
+// Shutdown first flushes/releases old resources, then initialization is retried
+// with backoff. On success it publishes recovery; after all retries fail it
+// requests application termination.
 void Graphics::HandleDeviceLost(HWND hWnd)
 {
     if (g_engineInstance)
@@ -48,11 +52,14 @@ void Graphics::HandleDeviceLost(HWND hWnd)
 
 // --- Scene / RenderTarget ownership (scene RT management candidates) -----------------
 
+// Queues a Scene View resize using an unspecified resize source.
 void Graphics::RequestSceneRenderTargetResize(UINT width, UINT height)
 {
     RequestSceneRenderTargetResize(width, height, ResizeSource::Unknown);
 }
 
+// Records a clamped Scene View resize request without creating GPU resources.
+// The pending request is applied before command recording by the frame path.
 void Graphics::RequestSceneRenderTargetResize(UINT width, UINT height, ResizeSource source)
 {
     // Phase 3D: record request only (no GPU work here).
@@ -65,6 +72,9 @@ void Graphics::RequestSceneRenderTargetResize(UINT width, UINT height, ResizeSou
     pendingSceneRTResize = true;
 }
 
+// Releases deferred COM resources only after their stamped fence has completed.
+// This prevents a replaced render target, buffer, or descriptor-associated
+// resource from being destroyed while submitted GPU work can still reference it.
 void Graphics::ProcessDeferredReleases()
 {
     // RESTORE_CANDIDATE: consider migrating into a dedicated Graphics_ResourceLifetime.cpp when splitting.
@@ -128,6 +138,9 @@ void Graphics::ProcessDeferredReleases()
         Logger::Log(LogLevel::Warning, "Deferred release queue is very large; possible lifetime leak.", "[DX12]");
 }
 
+// Closes an open frame command list and clears frame ownership flags after a
+// recoverable frame-contract failure. It does not submit partially recorded
+// work or release GPU resources.
 void Graphics::AbortFrame(const char* why)
 {
     // RESTORE_CANDIDATE: should live next to frame lifecycle methods in Graphics.cpp.
@@ -143,6 +156,9 @@ void Graphics::AbortFrame(const char* why)
 
 // --- Swapchain / backbuffer ownership (resize + RTV creation candidates) --------------
 
+// Reacquires swap-chain back buffers and creates one RTV for each buffer.
+// Existing back-buffer references and the old RTV heap are released before
+// recreation; callers must have synchronized the GPU before invoking this.
 void Graphics::CreateRenderTargetViews()
 {
     // RESTORE_CANDIDATE: once Graphics.cpp is split, migrate into a Graphics_Swapchain.cpp unit.
@@ -190,6 +206,8 @@ void Graphics::CreateRenderTargetViews()
 
 // (removed) Graphics::EnsureSceneRenderTarget(UINT, UINT) implementation now lives in `Src/Graphics.cpp`.
 
+// Applies a queued Scene View resize at a frame-safe point and records its
+// source for diagnostics. GPU allocation is delegated to EnsureSceneRenderTarget.
 void Graphics::ProcessPendingSceneRenderTargetResize()
 {
     // RESTORE_CANDIDATE: should live alongside scene RT ownership (Graphics.cpp or a future Graphics_Scene.cpp).
@@ -212,6 +230,8 @@ void Graphics::ProcessPendingSceneRenderTargetResize()
         (src == ResizeSource::Engine) ? "Engine" : "Unknown"), "[DX12]");
 }
 
+// Compatibility entry point that applies the deferred main-window resize.
+// Actual safety checks and resource replacement remain in ApplyPendingResize.
 void Graphics::HandleResize(HWND hWnd)
 {
     // RESTORE_CANDIDATE: once resize ownership is fully centralized, remove this indirection.
@@ -220,6 +240,8 @@ void Graphics::HandleResize(HWND hWnd)
     ApplyPendingResize(hWnd);
 }
 
+// Preserves the frame-lifecycle hook for deferred font reloads. The current
+// configuration has no pending font work to process from this compatibility unit.
 void Graphics::ProcessPendingFontReload()
 {
     // Contract restoration: this symbol is referenced by BeginFrame().
@@ -229,11 +251,14 @@ void Graphics::ProcessPendingFontReload()
 // NOTE: Some builds may compile `Graphics.cpp` variants where resize implementations are excluded.
 // Provide minimal link-contract restorations here to keep the engine buildable.
 
+// Queues a main swap-chain resize using an unspecified source.
 void Graphics::RequestResize(UINT width, UINT height)
 {
     RequestResize(width, height, ResizeSource::Unknown);
 }
 
+// Records a clamped main swap-chain resize request without touching DX12
+// resources. ApplyPendingResize performs the operation after first Present.
 void Graphics::RequestResize(UINT width, UINT height, ResizeSource source)
 {
     width = (std::max)(1u, width);
@@ -245,6 +270,9 @@ void Graphics::RequestResize(UINT width, UINT height, ResizeSource source)
     pendingResize = true;
 }
 
+// Applies a queued swap-chain resize after the first successful Present and
+// after waiting for all GPU work. Back buffers and RTVs are released before
+// ResizeBuffers and recreated afterward; failures remain queued for retry.
 void Graphics::ApplyPendingResize(HWND hWnd)
 {
     if (!pendingResize)

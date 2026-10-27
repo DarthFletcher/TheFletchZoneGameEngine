@@ -32,6 +32,8 @@
 #endif
 
 #if !GFX_HAS_PIX
+// Keeps render-event instrumentation calls valid when the optional PIX header
+// is unavailable; these fallback functions intentionally have no side effects.
 static inline void PIXBeginEvent(ID3D12GraphicsCommandList*, UINT64, const char*) {}
 static inline void PIXEndEvent(ID3D12GraphicsCommandList*) {}
 #endif
@@ -122,6 +124,7 @@ static std::chrono::steady_clock::time_point g_SceneDiag_Last = std::chrono::ste
 static uint64_t g_SceneDiag_Frame = 0;
 
 // Returns true if enough time has passed since the last log, and updates the timestamp. Default interval is 1 second.
+// Returns whether the scene diagnostic interval elapsed and advances its timer.
 static bool SceneDiag_ShouldLog(std::chrono::milliseconds interval = std::chrono::milliseconds(1000))
 {
     const auto now = std::chrono::steady_clock::now();
@@ -133,6 +136,8 @@ static bool SceneDiag_ShouldLog(std::chrono::milliseconds interval = std::chrono
     return false;
 }
 
+// Forwards a graphics diagnostic event to the optional engine-level state
+// owner. No event is delivered when the engine singleton is unavailable.
 static void NotifyBlackFlameEngineEvent(EngineEventType evt)
 {
     extern Engine* g_engineInstance;
@@ -141,6 +146,7 @@ static void NotifyBlackFlameEngineEvent(EngineEventType evt)
 }
 
 // Debug utility to convert D3D12_RESOURCE_STATES to a human-readable string (for diagnostics/logging)
+// Converts common D3D12 resource states to labels used by diagnostics.
 static const char* D3D12StateToString(D3D12_RESOURCE_STATES s)
 {
     switch (s)
@@ -155,6 +161,11 @@ static const char* D3D12StateToString(D3D12_RESOURCE_STATES s)
     }
 }
 
+// Creates or recreates the Game View color target, depth buffer, RTV/DSV
+// descriptors, and stable SRV used by the editor preview.
+// Width and height are clamped to at least one pixel. Existing resources are
+// deferred for fence-safe release because previously recorded GPU work may
+// still reference them. The new resources begin in shader-resource state.
 void Graphics::EnsureGameRenderTarget(UINT width, UINT height)
 {
     if (!device)
@@ -321,11 +332,16 @@ void Graphics::EnsureGameRenderTarget(UINT width, UINT height)
     }
 }
 
+// Queues a Game View resize for processing outside command recording.
+// Dimensions are clamped and the source is retained for resize diagnostics.
 void Graphics::RequestGameRenderTargetResize(UINT width, UINT height)
 {
     RequestGameRenderTargetResize(width, height, ResizeSource::Unknown);
 }
 
+// Records a deferred Game View resize request without allocating GPU resources.
+// Applying the request later ensures descriptor and resource replacement occurs
+// at a safe frame boundary.
 void Graphics::RequestGameRenderTargetResize(UINT width, UINT height, ResizeSource source)
 {
     width = (std::max)(1u, width);
@@ -340,6 +356,9 @@ void Graphics::RequestGameRenderTargetResize(UINT width, UINT height, ResizeSour
     pendingGameRTResizeSource = source;
 }
 
+// Applies the pending Game View resize and clears the request state.
+// Resource creation is performed by EnsureGameRenderTarget before the next
+// render pass records commands that use the target.
 void Graphics::ProcessPendingGameRenderTargetResize()
 {
     if (!pendingGameRTResize)
@@ -354,6 +373,7 @@ void Graphics::ProcessPendingGameRenderTargetResize()
 
 // Debug utilities for D3D12 InfoQueue (debug builds only)
 #ifndef NDEBUG
+// Clears stored D3D12 InfoQueue messages before a new diagnostic interval.
 static void DX12_ClearInfoQueue(ID3D12Device* device)
 {
     if (!device)
@@ -365,6 +385,8 @@ static void DX12_ClearInfoQueue(ID3D12Device* device)
 }
 
 // Dumps messages from the D3D12 InfoQueue to the logger, with an optional reason tag for context. Limits to maxMessages for brevity.
+// Copies recent D3D12 debug-layer messages to the logger, bounded by
+// maxMessages, and reports barrier-related diagnostics to the engine event bus.
 static void DX12_DumpInfoQueue(ID3D12Device* device, const char* reasonTag, uint64_t maxMessages = 50)
 {
     if (!device)
@@ -423,6 +445,8 @@ static void DX12_DumpInfoQueue(ID3D12Device* device, const char* reasonTag, uint
 #endif
 
 // Converts a wide string (std::wstring) to a UTF-8 encoded std::string
+// Converts a Windows wide string to UTF-8 for diagnostic logging.
+// Returns an empty string for empty input; no GPU or engine state is changed.
 static std::string WStringToUTF8(const std::wstring& wstr)
 {
     if (wstr.empty()) return {};
@@ -436,6 +460,8 @@ static std::string WStringToUTF8(const std::wstring& wstr)
 // Resolves the first existing font file path from a list of candidates
 namespace
 {
+    // Returns the first regular file found in the candidate list, or an empty
+    // string when no candidate exists. This only performs filesystem queries.
     static std::string ResolveFontPath(std::initializer_list<const char*> candidates)
     {
         for (const char* candidate : candidates)
@@ -452,6 +478,9 @@ namespace
     }
 
 	// Builds the ImGui font atlas with specified sizes and fallback options. Returns true if successful.
+    // Rebuilds the ImGui CPU font atlas from the available UI, bold, mono, and
+    // icon fonts. The ImGui backend owns the eventual GPU upload; this helper
+    // only updates the current ImGui context and returns its build result.
     static bool BuildEditorFontAtlas(float sizePx)
     {
         if (!ImGui::GetCurrentContext())
@@ -542,6 +571,8 @@ namespace
 }
 
 // ✅ Validate command queue globally when needed
+// Verifies that the primary graphics queue exists before queue-dependent work.
+// Throws when initialization has not produced a valid queue.
 void Graphics::EnsureValidCommandQueue() {
     if (!commandQueue) {
         Logger::Log(LogLevel::Error, "❌ ERROR: commandQueue is NULL!", "[DX12]");
@@ -549,6 +580,9 @@ void Graphics::EnsureValidCommandQueue() {
     }
 }
 
+// Enforces the frame contract that GPU resource creation occurs outside Render.
+// In debug builds, a violation breaks into the debugger; release builds ignore
+// the reason and continue without changing runtime behavior.
 void Graphics::AssertNotInRender(const char* reason)
 {
 #ifdef _DEBUG
@@ -570,12 +604,15 @@ void Graphics::AssertNotInRender(const char* reason)
 // Ensures proper cleanup on destruction
 //===============================================
 
+// Initializes CPU-side graphics state and the default game camera. DX12 device,
+// queue, swap-chain, and GPU resources are created later by Initialize().
 Graphics::Graphics() : commandListOpen(false) {
     frameStart = std::chrono::high_resolution_clock::now();
     gameCamera.SetLookAt(DirectX::XMFLOAT3(0.0f, 5.0f, -10.0f), DirectX::XMFLOAT3(0.0f, 0.5f, 0.0f), DirectX::XMFLOAT3(0.0f, 1.0f, 0.0f));
     gameCamera.SetPerspective(DirectX::XMConvertToRadians(60.0f), 1.0f, 0.1f, 100.0f);
 }
 
+// Shuts down graphics resources through the normal fence-aware Shutdown path.
 Graphics::~Graphics() {
     Shutdown();
 }
@@ -605,6 +642,9 @@ void Graphics::ToggleVSync(bool enable) {
 // The future can be used to check when loading is complete
 //===============================================
 
+// Starts the existing asynchronous texture-loading placeholder for filePath.
+// The returned future represents completion of its logging/sleep work; it does
+// not itself create a DX12 resource or transfer ownership of a texture.
 std::future<void> Graphics::LoadTextureAsync(std::string filePath) {
     return std::async(std::launch::async, [filePath]() {
         Logger::Log(LogLevel::Info, "🔄 Loading Texture: " + std::string(filePath.begin(), filePath.end()), "[Core]");
@@ -619,6 +659,8 @@ std::future<void> Graphics::LoadTextureAsync(std::string filePath) {
 // Checks and logs the supported MSAA quality levels for 4x MSAA
 // Call this during device initialization
 //===============================================
+// Queries and logs the highest supported quality level for 4x RGBA8 MSAA.
+// The result is diagnostic only and does not change current render targets.
 void Graphics::CheckMSAAQuality() {
     D3D12_FEATURE_DATA_MULTISAMPLE_QUALITY_LEVELS msaaQualityLevels = {};
     msaaQualityLevels.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -640,6 +682,9 @@ void Graphics::CheckMSAAQuality() {
 // Sets up MSAA quality levels and logs the result
 // Call this during device initialization
 //===============================================
+// Queries the device's 4x RGBA8 MSAA support during initialization.
+// This function records the result for diagnostics; the current renderer uses
+// the queried information without allocating an MSAA target here.
 void Graphics::InitializeMSAA()
 {
     if (!device) return;
@@ -670,6 +715,8 @@ void Graphics::InitializeMSAA()
 // or during critical operations
 // to detect device loss early.
 //===============================================
+// Polls the device removal reason and logs a failure when the device is lost.
+// It does not recreate resources; recovery is handled by the device-lost path.
 void Graphics::CheckDeviceHealth() {
     if (!device) return;
     HRESULT reason = device->GetDeviceRemovedReason();
@@ -684,6 +731,9 @@ void Graphics::CheckDeviceHealth() {
 // Dynamically adjusts screen resolution to maintain target FPS
 // Call this function periodically, e.g., once every few seconds
 //===============================================
+// Throttles resolution requests based on measured FPS.
+// The resize is deferred through RequestResize so swap-chain resources are not
+// modified while command recording is active.
 void Graphics::AdjustResolutionBasedOnFPS(float currentFPS) {
     static auto lastAdjustmentTime = std::chrono::high_resolution_clock::now();
 
@@ -721,6 +771,8 @@ void Graphics::AdjustResolutionBasedOnFPS(float currentFPS) {
 //=================================================
 // Call this once per frame to log FPS every second
 //=================================================
+// Accumulates frame time and logs the number of frames completed per second.
+// This only updates diagnostic counters.
 void Graphics::LogFPS() {
     static int frameCounter = 0;
     static double elapsedTime = 0.0;
@@ -742,6 +794,8 @@ void Graphics::LogFPS() {
 // Call this after ImGui initialization and before rendering
 // to ensure fonts are available for rendering
 //==============================================================
+// Reports the legacy ImGui font-upload hook when the backend is initialized.
+// Actual font upload is performed by the frame/ImGui initialization paths.
 void Graphics::UploadImGuiFontTexture() {
     if (!imguiInitialized || !imguiHeap) return;
     Logger::Log(LogLevel::Info, "✅ ImGui font texture uploaded.", "[ImGui]");
@@ -750,6 +804,13 @@ void Graphics::UploadImGuiFontTexture() {
 //====================================
 // Initialize Graphics Engine
 //====================================
+// Initializes the DX12 renderer for the supplied window.
+//
+// Creates the device, command interfaces, persistent frame constant-buffer
+// upload resource, built-in geometry, swap chain, back-buffer views, offscreen
+// view targets, and ImGui integration. GPU resources remain owned by Graphics
+// until Shutdown or device-loss recovery. Returns false after logging when a
+// required resource or subsystem cannot be initialized.
 bool Graphics::Initialize(HWND hWnd)
 {
     if (!hWnd)
@@ -1053,6 +1114,10 @@ bool Graphics::Initialize(HWND hWnd)
 //==============================
 // Shutdown Graphics Engine
 //==============================
+// Stops GPU work and releases Graphics-owned resources in dependency order.
+// FlushGPU waits for submitted work before resources and descriptor heaps are
+// released; ImGui is shut down before its heaps are destroyed. SafeRelease and
+// deferred-release helpers preserve COM ownership and fence lifetime rules.
 void Graphics::Shutdown()
 {
     Logger::Log(LogLevel::Info, "🔻 Shutting down graphics...", "[Core]");
@@ -1143,6 +1208,9 @@ void Graphics::Shutdown()
 //=================================
 // List Available GPUs
 //=================================
+// Enumerates hardware adapters, removes duplicate names, and stores/logs the
+// available GPU list. The temporary DXGI factory and adapter references are
+// local COM objects and do not become renderer-owned resources.
 void Graphics::ListAvailableGPUs() {
     Logger::Log(LogLevel::Info, "Listing Available GPUs...", "[DX12]");
     gpuList.clear();
@@ -1184,6 +1252,10 @@ void Graphics::ListAvailableGPUs() {
 //====================================
 // Create DirectX 12 Device
 //====================================
+// Creates the DXGI factory, selects the first non-software adapter, and creates
+// the D3D12 device at feature level 12.0. Debug-layer and DRED diagnostics are
+// enabled when available. Returns the creation HRESULT; the device ComPtr owns
+// the successful device until shutdown or recreation.
 HRESULT Graphics::CreateDX12Device() {
     Logger::Log(LogLevel::Info, "🔄 Creating DirectX 12 Device...", "[DX12]");
 
@@ -1283,6 +1355,10 @@ HRESULT Graphics::CreateDX12Device() {
 // Flush GPU Function
 //==============================
 
+// Signals the graphics fence and blocks until all previously queued work has
+// completed. This is the global synchronization point used before releasing or
+// replacing resources; it also stamps every frame context with the completed
+// signal value.
 void Graphics::FlushGPU()
 {
     if (!commandQueue || !fence)
@@ -1311,6 +1387,9 @@ void Graphics::FlushGPU()
 }
 
 // Phase 1C: Centralized fence waiting (used by BeginFrame, FlushGPU, resize paths)
+// Waits for the specified fence value when it has not completed yet.
+// The fence event is shared by the renderer, and UINT64_MAX is treated as the
+// device-lost sentinel for callers to handle rather than waiting indefinitely.
 void Graphics::WaitForFenceValue(UINT64 value)
 {
     if (!fence || value == 0)
@@ -1334,6 +1413,9 @@ void Graphics::WaitForFenceValue(UINT64 value)
 // Signal Fence Function
 //==============================================
 
+// Signals the graphics queue and associates the signal with the current
+// back-buffer frame context. It does not wait; BeginFrame performs the later
+// wait before resetting that frame's command allocator.
 void Graphics::SignalFence()
 {
     if (!commandQueue || !fence)
@@ -1363,6 +1445,10 @@ void Graphics::SignalFence()
 // Create Swap Chain Function
 //==============================
 
+// Creates the flip-discard swap chain for hwnd and records its initial size.
+// A zero dimension is replaced with the client-area size. The swap chain is
+// created once, uses the configured tearing flag, and starts with zero frame
+// fence stamps so the first Present follows the normal synchronization path.
 void Graphics::CreateSwapChain(HWND hwnd, UINT width, UINT height)
 {
     if (!hwnd || !IsWindow(hwnd))
@@ -1464,6 +1550,9 @@ void Graphics::CreateSwapChain(HWND hwnd, UINT width, UINT height)
 //==============================
 // Execute Command Lists Function
 //=================================
+// Submits the supplied command lists to the graphics queue without waiting.
+// Callers retain ownership of the list objects and must keep their allocators
+// and referenced resources alive until a later fence confirms completion.
 void Graphics::ExecuteCommandLists(std::vector<ID3D12CommandList*>& commandLists) {
     if (!commandQueue) {
         Logger::Log(LogLevel::Error, "❌ ERROR: Command Queue is NULL!", "[DX12]");
@@ -1477,6 +1566,10 @@ void Graphics::ExecuteCommandLists(std::vector<ID3D12CommandList*>& commandLists
 //==============================
 // Create Command Interfaces
 //==============================
+// Creates per-frame allocators, the direct command queue/list, fence, timestamp
+// queries, and the dedicated upload allocator/list. Newly created command
+// lists are closed so they can be reset safely by their recording paths.
+// Throws for required interface creation failures; Graphics owns all results.
 void Graphics::CreateCommandInterfaces() {
     Logger::Log(LogLevel::Info, "Creating Command Interfaces...", "[DX12]");
 
@@ -1674,6 +1767,13 @@ void Graphics::BeginDockSpace()
 //---------------------------------
 // Begin Frame Function            
 //---------------------------------
+// Prepares one frame for command recording and ImGui work.
+//
+// Applies safe deferred work, retires fence-completed resources, waits for the
+// current back buffer, resets only its completed allocator, resets the command
+// list, binds the shared SRV heap, and starts the ImGui frame. It may invoke
+// device-lost recovery on invalid synchronization or missing DX12 objects.
+// The command list remains open and must be closed by EndFrame.
 void Graphics::BeginFrame(HWND hWnd)
 {
 #ifndef NDEBUG
@@ -1994,6 +2094,10 @@ void Graphics::BeginFrame(HWND hWnd)
 //==============================
 // End Frame Function
 //=================================
+// Completes recording for the current frame, submits the command list, and
+// signals/stamps its fence value. The allocator must not be reset again until
+// BeginFrame observes that fence as completed. This function leaves Present to
+// the engine-owned Present call and closes the command-list recording phase.
 void Graphics::EndFrame(HWND hWnd)
 {
     (void)hWnd;
@@ -2117,6 +2221,10 @@ void Graphics::EndFrame(HWND hWnd)
 //===============================================================================//
 // Present Function                                                              //
 //===============================================================================//
+// Presents the already submitted swap-chain frame exactly once.
+// VSync and tearing determine Present flags. A failed Present is diagnosed for
+// device removal/DRED data and can enter HandleDeviceLost; successful Present
+// marks the first-present gate used by deferred resize and font operations.
 void Graphics::Present(HWND hWnd)
 {
     (void)hWnd;
@@ -2271,6 +2379,8 @@ namespace
     static SceneClearPreset g_SceneClearPreset = SceneClearPreset::EngineNeutral;
 }
 
+// Returns the active scene clear-color preset. The returned pointer refers to
+// immutable function-local storage and remains valid for the process lifetime.
 static const float* GetSceneClearColorRGBA()
 {
     static const float kEngineNeutral[4] = { 0.07f, 0.09f, 0.13f, 1.0f };
@@ -2286,6 +2396,7 @@ static const float* GetSceneClearColorRGBA()
     }
 }
 
+// Advances the diagnostic scene clear-color preset cyclically.
 static void AdvanceSceneClearPreset()
 {
     const uint8_t next = (uint8_t(g_SceneClearPreset) + 1u) % uint8_t(SceneClearPreset::Count);
@@ -2295,6 +2406,7 @@ static void AdvanceSceneClearPreset()
 // Phase 3D helpers
 namespace
 {
+    // Converts a resize-source enum to a stable diagnostic label.
     static const char* ResizeSourceToString(ResizeSource s)
     {
         switch (s)
@@ -2308,6 +2420,7 @@ namespace
         }
     }
 
+    // Returns true at most once per interval and updates the diagnostic timer.
     static bool Resize_ShouldLog(std::chrono::milliseconds interval = std::chrono::milliseconds(250))
     {
         static auto last = std::chrono::steady_clock::now();
@@ -2324,6 +2437,7 @@ namespace
 //====================================
 // Get Device Function
 //====================================
+// Returns the non-owning device pointer currently owned by Graphics.
 ID3D12Device* Graphics::GetDevice() const
 {
     return device.Get();
@@ -2332,16 +2446,24 @@ ID3D12Device* Graphics::GetDevice() const
 //====================================
 // Get ImGui SRV Heap Function
 //====================================
+// Returns the non-owning shader-visible CBV/SRV/UAV heap shared with ImGui and
+// engine-owned SRV users. The heap remains owned by Graphics.
 ID3D12DescriptorHeap* Graphics::GetImGuiSrvHeap() const
 {
     return imguiHeap.Get();
 }
 
+// Allocates one shared SRV slot and returns its CPU handle for legacy callers.
+// The paired GPU handle is allocated at the same index by AllocateSRVPair.
 D3D12_CPU_DESCRIPTOR_HANDLE Graphics::AllocateSRV()
 {
     return AllocateSRVPair().cpu;
 }
 
+// Returns a CPU/GPU handle pair from the monotonic shared SRV allocator.
+// Slots begin after fixed engine/ImGui entries and are not recycled while live
+// resources may reference them. An empty allocation indicates missing device/
+// heap state or allocator exhaustion.
 DescriptorAllocation Graphics::AllocateSRVPair()
 {
     static DescriptorAllocator allocator;
@@ -2384,12 +2506,18 @@ DescriptorAllocation Graphics::AllocateSRVPair()
 // GPU buffer allocation:   256B aligned, based on requested size.
 namespace
 {
+    // Rounds a constant-buffer allocation up to the D3D12-required 256-byte
+    // alignment without changing the caller's requested payload size.
     static size_t Align256Size(size_t size)
     {
         return (size + 255u) & ~size_t(255u);
     }
 }
 
+// Allocates a slice from the persistently mapped per-frame upload buffer.
+// Returns both the CPU address used to write constants and the corresponding
+// GPU virtual address. The buffer must have been created by Initialize, and
+// the caller must remain within the current frame's capacity.
 Graphics::CBAllocation Graphics::AllocateFrameCB(size_t size)
 {
     size = Align256Size(size);
@@ -2415,6 +2543,10 @@ Graphics::CBAllocation Graphics::AllocateFrameCB(size_t size)
     return alloc;
 }
 
+// Writes material constants into the current frame upload buffer and binds the
+// material's texture SRVs, falling back to the built-in white/normal textures.
+// The command list must be recording; the material pointer is read-only and is
+// not owned or retained by Graphics.
 void Graphics::BindMaterial(Material* material)
 {
     if (!commandList)
@@ -2456,12 +2588,18 @@ void Graphics::BindMaterial(Material* material)
         commandList->SetGraphicsRootDescriptorTable(SceneRootParamMaterialRoughnessSRV, boundRoughness->srvGPU);
 }
 
+// Returns the process-wide Graphics singleton, constructing it on first use.
 Graphics& Graphics::GetInstance()
 {
     static Graphics instance;
     return instance;
 }
 
+// Initializes ImGui's Win32/DX12 backends against Graphics-owned descriptor
+// heaps and command interfaces. It creates the shader-visible SRV heap before
+// backend initialization, reserves fixed font/engine slots, and performs a
+// synchronized font upload when the dedicated upload context is available.
+// Returns false on invalid window, device, heap, backend, or upload setup.
 bool Graphics::InitializeImGui(HWND inHwnd)
 {
     if (!inHwnd)
@@ -2686,6 +2824,9 @@ bool Graphics::InitializeImGui(HWND inHwnd)
 }
 
 // SRV allocator callbacks (custom ImGui DX12 backend signatures)
+// Supplies ImGui with a paired CPU/GPU SRV allocation from Graphics' shared
+// shader-visible heap. Invalid output pointers or allocator exhaustion produce
+// zero handles; the heap remains owned by Graphics.
 static void ImGui_SrvDescriptorAlloc(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DESCRIPTOR_HANDLE* out_cpu_handle, D3D12_GPU_DESCRIPTOR_HANDLE* out_gpu_handle)
 {
     if (!out_cpu_handle || !out_gpu_handle)
@@ -2703,11 +2844,15 @@ static void ImGui_SrvDescriptorAlloc(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DE
     *out_gpu_handle = allocation.gpu;
 }
 
+// Receives ImGui descriptor-release callbacks. The current allocator is
+// monotonic, so live slots are intentionally not recycled.
 static void ImGui_SrvDescriptorFree(ImGui_ImplDX12_InitInfo* /*info*/, D3D12_CPU_DESCRIPTOR_HANDLE /*cpu_handle*/, D3D12_GPU_DESCRIPTOR_HANDLE /*gpu_handle*/)
 {
     // No-op: descriptor slots are currently monotonically allocated.
 }
 
+// Caches non-owning device and SRV-heap pointers for backend consumers.
+// Both objects must outlive the cached pointers; Graphics retains ownership.
 void Graphics::CacheImGuiResources(ID3D12Device* inDevice, ID3D12DescriptorHeap* inHeap)
 {
     if (!inDevice || !inHeap)
@@ -2720,6 +2865,8 @@ void Graphics::CacheImGuiResources(ID3D12Device* inDevice, ID3D12DescriptorHeap*
     imguiSrvHeap = inHeap;
 }
 
+// Publishes that the ImGui backend resources are ready without starting a
+// frame. This ordering keeps frame ownership in BeginFrame.
 void Graphics::OnImGuiReady()
 {
     // Mark readiness for any systems that poll the backend.
@@ -2730,6 +2877,9 @@ void Graphics::OnImGuiReady()
 // ========================================
 // Setup ImGui Fonts and Scaling
 // ========================================
+// Updates ImGui's global font scale from the window DPI once per scale value.
+// It changes CPU-side ImGui state only; rebuilding/uploading the atlas is a
+// separate deferred operation.
 void Graphics::SetupImGuiFontsAndScaling(HWND inHwnd)
 {
     if (!inHwnd)
@@ -2752,11 +2902,18 @@ void Graphics::SetupImGuiFontsAndScaling(HWND inHwnd)
 }
 
 // Reload ImGui font texture atlas (safe version)
+// Requests an ImGui font-atlas rebuild using the supplied pixel-size value.
+// The implementation defers unsafe requests until after the first Present and
+// outside an active command list/frame.
 void Graphics::ReloadImGuiFont(float dpiScale)
 {
     ReloadImGuiFontImpl(dpiScale, "<unknown>", 0);
 }
 
+// Rebuilds the ImGui font atlas and uploads it through the backend at a safe
+// frame boundary. The upload command list and SRV heap must remain valid until
+// the backend's submitted work is fenced; this function rejects mid-frame
+// calls and does not take ownership of caller metadata.
 void Graphics::ReloadImGuiFontImpl(float dpiScale, const char* callerFile, int callerLine)
 {
     Logger::Log(LogLevel::Info, std::format(
@@ -2864,6 +3021,10 @@ void Graphics::ReloadImGuiFontImpl(float dpiScale, const char* callerFile, int c
     Logger::Log(LogLevel::Info, std::format("✅ ReloadImGuiFont() completed (sizePx={:.1f})", sizePx));
 }
 
+// Creates or replaces the Scene View color/depth targets and their RTV/DSV/SRV
+// descriptors. Old resources are queued for fence-based deferred release;
+// newly created color resources start in PIXEL_SHADER_RESOURCE state so the UI
+// can sample them after the scene pass transitions them back from rendering.
 void Graphics::EnsureSceneRenderTarget(UINT width, UINT height)
 {
     if (!device)
@@ -3044,6 +3205,9 @@ void Graphics::EnsureSceneRenderTarget(UINT width, UINT height)
     }
 }
 
+// Records the Scene View pass into the offscreen target, including state
+// transitions, clears, camera setup, and Scene::Render. The target is returned
+// to PIXEL_SHADER_RESOURCE state before the command list is submitted.
 void Graphics::RenderSceneToTarget()
 {
     if (!sceneRenderTarget || sceneRtvHandle.ptr == 0 || sceneRTWidth == 0 || sceneRTHeight == 0)
@@ -3102,6 +3266,9 @@ void Graphics::RenderSceneToTarget()
     transitionResource(sceneRenderTarget.Get(), sceneRTState, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
 
+// Records the runtime Game View pass into its offscreen color/depth targets.
+// Editing mode skips this pass; otherwise the target transitions from shader
+// sampling to render-target use and back before returning to the UI.
 void Graphics::RenderGameViewToTarget()
 {
     if (Engine::GetState() == Engine::State::Editing)
@@ -3165,6 +3332,10 @@ void Graphics::RenderGameViewToTarget()
     transitionResource(gameRenderTarget.Get(), gameRTState, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
 
+// Records scene/game offscreen rendering, effects, and ImGui into the current
+// swap-chain back buffer. It owns the render-phase guard, transitions the back
+// buffer PRESENT -> RENDER_TARGET -> PRESENT, and leaves submission/fencing to
+// EndFrame. GPU resource creation is forbidden while this method is active.
 void Graphics::Render(HWND hWnd)
 {
     (void)hWnd;
@@ -3268,6 +3439,9 @@ void Graphics::Render(HWND hWnd)
     m_InsideRender = false;
 }
 
+// Lazily creates the BlackFlame offscreen target, fixed SRV/RTV descriptors,
+// root signature, shaders, and PSOs. Creation is restricted to outside Render;
+// resources remain Graphics-owned and are reused across frames.
 void Graphics::EnsureBlackFlamePanelEffect()
 {
     AssertNotInRender("Graphics::EnsureBlackFlamePanelEffect");
@@ -3539,6 +3713,9 @@ float4 main(PSInput input) : SV_Target
     }
 }
 
+// Records the BlackFlame effect into its offscreen target using a per-frame
+// constant-buffer slice and two fullscreen-triangle PSOs. The target is
+// transitioned back to PIXEL_SHADER_RESOURCE for subsequent UI sampling.
 void Graphics::RenderBlackFlamePanelEffect()
 {
     if (!commandList || !blackFlameRenderTarget || !blackFlameRtvHandle.ptr || !blackFlamePSO || !blackFlameHaloPSO || !blackFlameRootSignature)

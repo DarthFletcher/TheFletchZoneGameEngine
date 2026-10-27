@@ -104,9 +104,13 @@ public:
 
     CBAllocation AllocateFrameCB(size_t size);
     void BindMaterial(Material* material);
+    // Returns a mutable reference to Graphics-owned directional-light settings.
     DirectionalLight& GetDirectionalLight() { return directionalLight; }
+    // Returns a read-only view of Graphics-owned directional-light settings.
     const DirectionalLight& GetDirectionalLight() const { return directionalLight; }
+    // Returns a mutable reference to the normal-map green-channel flip setting.
     bool& GetFlipNormalGreenChannel() { return flipNormalGreenChannel; }
+    // Returns the current normal-map green-channel flip setting by value.
     bool GetFlipNormalGreenChannel() const { return flipNormalGreenChannel; }
 
     void ToggleVSync(bool enable);
@@ -154,6 +158,7 @@ public:
     ID3D12Device* GetImGuiDevice() const;
     ID3D12DescriptorHeap* GetImGuiSrvHeap() const;
 
+    // Returns the non-owning window handle associated with this renderer.
     HWND GetHWND() const { return hWnd; }
 
     bool show_console = true;
@@ -223,13 +228,17 @@ public:
     void WaitForFenceValue(UINT64 value);
 
     void ListAvailableGPUs();
+    // Returns the current non-owning direct command-queue pointer.
     ID3D12CommandQueue* GetCommandQueue() const { return commandQueue.Get(); }
+    // Returns the legacy non-owning command-allocator pointer.
     ID3D12CommandAllocator* GetCommandAllocatorRaw() const { return commandAllocator.Get(); }
 
     static D3D12_CPU_DESCRIPTOR_HANDLE AllocateSRV();
     static DescriptorAllocation AllocateSRVPair();
 
+    // Returns a mutable reference to the Graphics-owned ImGui SRV heap ComPtr.
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>& GetImguiHeap() { return imguiHeap; }
+    // Returns a retained ComPtr copy of the current graphics command list.
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> GetCommandList() const { return commandList; }
 
     bool IsUploadReady() const;
@@ -245,46 +254,70 @@ public:
     void RequestGameRenderTargetResize(UINT width, UINT height, ResizeSource source);
     void ProcessPendingGameRenderTargetResize();
     void RenderGameViewToTarget();
+    // Updates editor input flags consumed by scene-camera navigation.
     void SetSceneViewportCameraInputState(bool hovered, bool focused, bool allowCameraInput)
     {
         sceneViewportHovered = hovered;
         sceneViewportFocused = focused;
         sceneViewportAllowCameraInput = allowCameraInput;
     }
+    // Updates editor input flags consumed by Game View input handling.
     void SetGameViewportInputState(bool hovered, bool focused, bool allowInput)
     {
         gameViewportHovered = hovered;
         gameViewportFocused = focused;
         gameViewportAllowInput = allowInput;
     }
+    // Returns the current scene viewport hover state.
     bool IsSceneViewportHovered() const { return sceneViewportHovered; }
+    // Returns the current scene viewport focus state.
     bool IsSceneViewportFocused() const { return sceneViewportFocused; }
+    // Returns whether scene-camera input is currently permitted.
     bool IsSceneViewportCameraInputAllowed() const { return sceneViewportAllowCameraInput; }
+    // Returns the current Game View hover state.
     bool IsGameViewportHovered() const { return gameViewportHovered; }
+    // Returns the current Game View focus state.
     bool IsGameViewportFocused() const { return gameViewportFocused; }
+    // Returns whether Game View input is currently permitted.
     bool IsGameViewportInputAllowed() const { return gameViewportAllowInput; }
+    // Returns the GPU texture identifier for the Scene View ImGui image.
     ImTextureID GetSceneImGuiTextureID() const { return sceneImGuiTextureID; }
+    // Returns the current Scene View render-target dimensions in pixels.
     ImVec2 GetSceneRenderTargetSize() const { return ImVec2((float)sceneRTWidth, (float)sceneRTHeight); }
+    // Returns the GPU texture identifier for the Game View ImGui image.
     ImTextureID GetGameImGuiTextureID() const { return gameImGuiTextureID; }
+    // Returns the current Game View render-target dimensions in pixels.
     ImVec2 GetGameRenderTargetSize() const { return ImVec2((float)gameRTWidth, (float)gameRTHeight); }
+    // Returns the GPU texture identifier for the BlackFlame effect image.
     ImTextureID GetBlackFlameEffectTextureID() const { return blackFlameImGuiTextureID; }
 
     // Editor access
+    // Returns the mutable editor scene camera owned by Graphics.
     SceneCamera& GetSceneCamera() { return sceneCamera; }
 
     // View mode (editor setting)
+    // Returns the current editor view mode.
     ViewMode GetViewMode() const { return g_EditorViewMode; }
+    // Updates the editor view mode; no GPU resources are changed here.
     void SetViewMode(ViewMode mode) { g_EditorViewMode = mode; }
 
     // Diagnostics helpers (read-only)
+    // Returns the active swap-chain back-buffer index.
     UINT GetBackBufferIndex() const { return currentBackBufferIndex; }
+    // Returns the last applied swap-chain width in pixels.
     UINT GetSwapChainWidth() const { return (UINT)screenWidth; }
+    // Returns the last applied swap-chain height in pixels.
     UINT GetSwapChainHeight() const { return (UINT)screenHeight; }
 
+    // Returns the allocated Scene View width.
     UINT GetSceneRTWidth() const { return sceneRTWidth; }
+    // Returns the allocated Scene View height.
     UINT GetSceneRTHeight() const { return sceneRTHeight; }
+    // Reports whether a Scene View resize is queued for a safe frame boundary.
     bool IsSceneRTPendingResize() const { return pendingSceneRTResize; }
+    // Returns the queued Scene View width, or zero when no request is queued.
     UINT GetPendingSceneRTWidth() const { return pendingSceneRTW; }
+    // Returns the queued Scene View height, or zero when no request is queued.
     UINT GetPendingSceneRTHeight() const { return pendingSceneRTH; }
 
     // Deferred main swapchain resize (called from WM_SIZE). Applied at top of BeginFrame.
@@ -299,7 +332,9 @@ public:
     // GPU timing (timestamps)
     static constexpr UINT TimestampCount = 2;
 
+    // Reports whether timestamp queries and their readback buffer are ready.
     bool IsGpuTimingAvailable() const { return timestampQueryHeap && timestampReadbackBuffer && gpuTimestampFrequency != 0; }
+    // Returns the most recently resolved GPU frame duration in milliseconds.
     double GetLastGpuFrameTimeMS() const { return lastGpuFrameTimeMS; }
 
 #ifndef NDEBUG
@@ -325,6 +360,8 @@ public:
     };
 
     template<typename T>
+    // Moves a resource into fence-stamped deferred ownership and clears the
+    // caller's ComPtr so it cannot be released before submitted GPU work ends.
     void EnqueueDeferredRelease(Microsoft::WRL::ComPtr<T>& obj)
     {
         if (!obj)
@@ -349,6 +386,8 @@ public:
     }
 
     template<typename T>
+    // Defers a resource release like EnqueueDeferredRelease and preserves a
+    // diagnostic tag for lifetime debugging.
     void EnqueueDeferredReleaseTagged(Microsoft::WRL::ComPtr<T>& obj, const char* tag)
     {
         if (!obj)
@@ -373,12 +412,19 @@ public:
 
     void ProcessDeferredReleases();
 
+    // Returns read-only access to the Graphics-owned built-in cube mesh.
     const MeshData& GetCubeMesh() const { return m_cubeMesh; }
+    // Returns read-only access to the Graphics-owned built-in sphere mesh.
     const MeshData& GetSphereMesh() const { return m_sphereMesh; }
+    // Returns read-only access to the Graphics-owned built-in plane mesh.
     const MeshData& GetPlaneMesh() const { return m_planeMesh; }
+    // Returns read-only access to the Graphics-owned built-in cylinder mesh.
     const MeshData& GetCylinderMesh() const { return m_cylinderMesh; }
+    // Returns read-only access to the Graphics-owned built-in capsule mesh.
     const MeshData& GetCapsuleMesh() const { return m_capsuleMesh; }
+    // Returns read-only access to the Graphics-owned built-in torus mesh.
     const MeshData& GetTorusMesh() const { return m_torusMesh; }
+    // Returns read-only access to the Graphics-owned built-in cone mesh.
     const MeshData& GetConeMesh() const { return m_coneMesh; }
 
     // CP9-B: one-shot staged upload into a GPU-local DEFAULT buffer (uses uploadCommandList/uploadAllocator).
@@ -386,15 +432,21 @@ public:
 
     // CP13: debug line overlay (frustum + bounds)
     void EnsureDebugLineResources();
+    // Returns the non-owning debug-line pipeline-state pointer.
     ID3D12PipelineState* GetDebugLinePSO() const { return m_DebugLinePSO.Get(); }
+    // Returns the non-owning debug-line vertex-buffer pointer.
     ID3D12Resource* GetDebugLineVB() const { return m_DebugLineVB.Get(); }
+    // Returns the persistent CPU mapping for the debug-line vertex buffer.
     void* GetDebugLineVBMapped() const { return m_DebugLineVBMapped; }
+    // Returns the maximum vertex count supported by the debug-line buffer.
     UINT GetDebugLineVBMaxVerts() const { return m_DebugLineVBMaxVerts; }
 
     // Scene: expose the root signature used by the Scene pass (b0 at root param 0)
     // NOTE: Some refactor configurations create the Scene pass root signature in `Scene.cpp`.
     // In that case, the Scene pass can publish it here via `SetExternalSceneRootSignature()`.
+    // Returns the internally owned or externally published scene root signature.
     ID3D12RootSignature* GetSceneRootSignature() const { return sceneRootSignature ? sceneRootSignature.Get() : m_ExternalSceneRootSignature; }
+    // Stores a non-owning scene root-signature pointer supplied by another owner.
     void SetExternalSceneRootSignature(ID3D12RootSignature* rs) { m_ExternalSceneRootSignature = rs; }
 
 private:
