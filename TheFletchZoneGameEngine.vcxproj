@@ -167,6 +167,7 @@
     <ClInclude Include="include\Config.h" />
     <ClInclude Include="include\CrashDiagnostics.h" />
     <ClInclude Include="Include\DescriptorAllocator.h" />
+    <ClInclude Include="Include\FontAtlas.h" />
     <ClInclude Include="Include\DX12Common.h" />
     <ClInclude Include="Include\EditorCommands.h" />
     <ClInclude Include="Include\EditorCommon.h" />
@@ -242,6 +243,7 @@
     <ClCompile Include="src\Game.cpp" />
     <ClCompile Include="src\GameplayAudio.cpp" />
     <ClCompile Include="Src\Graphics.cpp" />
+    <ClCompile Include="Src\FontAtlas.cpp" />
     <ClCompile Include="Src\Graphics_Contracts_Restore.cpp" />
     <ClCompile Include="Src\Graphics_Picking.cpp" />
     <ClCompile Include="src\ImGuiUtils.cpp" />

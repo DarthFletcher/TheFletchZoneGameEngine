@@ -234,6 +234,9 @@
     <ClInclude Include="Include\VaultLordSystem.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Include\FontAtlas.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Include\DescriptorAllocator.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -303,6 +306,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="Src\SplashWindow.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Src\FontAtlas.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\Graphics.cpp">
