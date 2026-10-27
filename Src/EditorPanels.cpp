@@ -16,6 +16,7 @@
 #include "EditorIcons.h"
 #include "ImGuiUtils.h"
 #include "FontAtlas.h"
+#include "TextPipeline.h"
 
 #include <format>
 #include <array>
@@ -2343,6 +2344,17 @@ namespace EditorPanels
                     if (!fontAtlasValidationError.empty())
                         ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "%s", fontAtlasValidationError.c_str());
                 }
+
+                static TextPipeline diagnosticTextPipeline;
+                if (ImGui::Button("Initialize Text Pipeline##Diagnostics") && !diagnosticTextPipeline.IsInitializedFor(gfx.GetDevice()))
+                    diagnosticTextPipeline.Initialize(gfx.GetDevice());
+                ImGui::Text("Text VS: %s", diagnosticTextPipeline.IsVertexShaderReady() ? "PASS" : "NOT INITIALIZED");
+                ImGui::Text("Text PS: %s", diagnosticTextPipeline.IsPixelShaderReady() ? "PASS" : "NOT INITIALIZED");
+                ImGui::Text("Text Root Signature: %s", diagnosticTextPipeline.IsRootSignatureReady() ? "PASS" : "NOT INITIALIZED");
+                ImGui::Text("Text PSO: %s", diagnosticTextPipeline.IsPipelineStateReady() ? "PASS" : "NOT INITIALIZED");
+                ImGui::Text("Text Depth: disabled, depth writes disabled");
+                if (!diagnosticTextPipeline.GetLastError().empty())
+                    ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "%s", diagnosticTextPipeline.GetLastError().c_str());
 
                 ImGui::Separator();
 

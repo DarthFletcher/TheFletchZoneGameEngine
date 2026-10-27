@@ -203,6 +203,7 @@
     <ClInclude Include="include\SplashScreen.h" />
     <ClInclude Include="Include\SplashWindow.h" />
     <ClInclude Include="include\targetver.h" />
+    <ClInclude Include="Include\TextPipeline.h" />
     <ClInclude Include="include\TheFletchZoneGameEngine.h" />
     <ClInclude Include="include\Timer.h" />
     <ClInclude Include="include\UI.h" />
@@ -263,6 +264,7 @@
     <ClCompile Include="src\ShaderUtils.cpp" />
     <ClCompile Include="src\SplashScreen.cpp" />
     <ClCompile Include="Src\SplashWindow.cpp" />
+    <ClCompile Include="Src\TextPipeline.cpp" />
     <ClCompile Include="src\Timer.cpp" />
     <ClCompile Include="src\UI.cpp" />
     <ClCompile Include="src\Utils.cpp" />
@@ -332,6 +334,8 @@
     <None Include="shaders\skybox_ps.hlsl" />
     <None Include="shaders\skybox_vs.hlsl" />
     <None Include="shaders\skybox_cube_ps.hlsl" />
+    <None Include="shaders\text_ps.hlsl" />
+    <None Include="shaders\text_vs.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <Font Include="Assets\Fonts\DroidSans.ttf">
