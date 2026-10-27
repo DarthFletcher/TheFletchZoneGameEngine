@@ -94,15 +94,16 @@ private:
     bool invertLookX_ = false;
     bool invertLookY_ = false;
     bool smoothLook_ = true;
-    float lookSmoothing_ = 0.22f;
+    float lookSmoothing_ = 0.10f;
     float flyLookSpeed_ = 0.0018f;
-    float orbitLookSpeed_ = 0.0055f;
+    float orbitLookSpeed_ = 0.0100f;
     float flyMoveSpeed_ = 8.0f;
     float gamepadStickDeadzone_ = 0.18f;
     float gamepadLookSensitivity_ = 1.0f;
     float gamepadMoveSensitivity_ = 1.0f;
     float gamepadZoomSensitivity_ = 1.0f;
     bool orbitInteracting_ = false;
+    bool altOrbitLatched_ = false;
     bool gamepadFocusPressed_ = false;
     DirectX::XMFLOAT2 smoothedLookDelta_{ 0.0f, 0.0f };
 

@@ -1635,7 +1635,9 @@ namespace EditorPanels
                         ImGuiIO& io = ImGui::GetIO();
                         const bool navigatingCamera = IsSceneCameraNavigating(editor);
 
-                        const bool allowCameraInput = hovered && focused && !g_EditorGizmo.IsDragging() && !Engine::IsKeyboardCapturedByUI();
+                        // Once the pointer is over the Scene viewport, camera navigation must not
+                        // be interrupted by ImGui keyboard capture from another editor control.
+                        const bool allowCameraInput = hovered && focused && !g_EditorGizmo.IsDragging();
                         gfx.SetSceneViewportCameraInputState(hovered, focused, allowCameraInput);
 
                         CameraData gizmoCamera{};

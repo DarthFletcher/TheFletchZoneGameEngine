@@ -351,6 +351,7 @@ void SceneCamera::UpdateEditorNavigation(float deltaTime, bool allowInput, Camer
     {
         freelooking_ = false;
         orbitInteracting_ = false;
+        altOrbitLatched_ = false;
         gamepadFocusPressed_ = false;
         smoothedLookDelta_ = { 0.0f, 0.0f };
         controlTickAccumulator_ = 0.0f;
@@ -449,6 +450,16 @@ void SceneCamera::UpdateEditorNavigation(float deltaTime, bool allowInput, Camer
     const bool shift = io.KeyShift;
     const bool orbitMode = (navMode == CameraNavMode::Unity_AltMouse || navMode == CameraNavMode::Unity_WASDMouse || navMode == CameraNavMode::Blender_MMB || navMode == CameraNavMode::Laptop_Friendly);
 
+    // Keep an Alt-initiated orbit alive for the duration of the LMB drag. Some
+    // window/input backends briefly lose the modifier state while the mouse is
+    // captured, which otherwise makes the orbit appear to get stuck.
+    if (!lmbDown && !rmbDown && !mmbDown)
+        altOrbitLatched_ = false;
+    else if (alt && lmbDown && (navMode == CameraNavMode::Unity_AltMouse || navMode == CameraNavMode::Unity_WASDMouse))
+        altOrbitLatched_ = true;
+
+    const bool unityOrbitModifier = alt || altOrbitLatched_;
+
     bool orbit = false;
     bool pan = false;
     bool dolly = false;
@@ -457,13 +468,13 @@ void SceneCamera::UpdateEditorNavigation(float deltaTime, bool allowInput, Camer
     switch (navMode)
     {
     case CameraNavMode::Unity_AltMouse:
-        orbit = alt && lmbDown;
+        orbit = unityOrbitModifier && lmbDown;
         pan = alt && mmbDown;
         dolly = alt && rmbDown;
         break;
 
     case CameraNavMode::Unity_WASDMouse:
-        orbit = alt && lmbDown;
+        orbit = unityOrbitModifier && lmbDown;
         pan = alt && mmbDown;
         dolly = alt && rmbDown;
         fly = rmbDown && !alt;

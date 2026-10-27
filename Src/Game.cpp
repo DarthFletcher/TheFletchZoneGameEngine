@@ -39,7 +39,7 @@ namespace
         float lookSensitivity = 0.0018f;
         float yaw = 0.0f;
         float pitch = 0.0f;
-        float firstPersonHeight = 1.45f;
+        float firstPersonHeight = 0.75f;
         float firstPersonPitch = -DirectX::XMConvertToRadians(10.0f);
         float thirdPersonDistance = 4.25f;
         float thirdPersonHeight = 2.10f;
@@ -1626,9 +1626,7 @@ void Game::Update(float deltaTime) {
         const float lookDz = lookTarget.z - cameraPosition.z;
         const float horizontalDistance = std::sqrt(lookDx * lookDx + lookDz * lookDz);
         cameraRotation = {
-            tacticalCamera
-                ? -std::atan2(lookDy, horizontalDistance)
-                : std::atan2(lookDy, horizontalDistance),
+            -std::atan2(lookDy, horizontalDistance),
             std::atan2(lookDx, lookDz),
             0.0f
         };

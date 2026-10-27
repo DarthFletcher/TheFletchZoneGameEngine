@@ -163,9 +163,9 @@ struct EditorState
     bool smoothLook = true;
     bool enableGamepadCamera = true;
     bool enableSceneViewCulling = false;
-    float lookSmoothing = 0.22f;
+    float lookSmoothing = 0.10f;
     float flyLookSpeed = 0.0018f;
-    float orbitLookSpeed = 0.0055f;
+    float orbitLookSpeed = 0.0100f;
     float flyMoveSpeed = 8.0f;
     float gamepadStickDeadzone = 0.18f;
     float gamepadLookSensitivity = 1.0f;
