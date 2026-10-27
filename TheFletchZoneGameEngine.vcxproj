@@ -166,6 +166,7 @@
     <ClInclude Include="include\Components.h" />
     <ClInclude Include="include\Config.h" />
     <ClInclude Include="include\CrashDiagnostics.h" />
+    <ClInclude Include="Include\DescriptorAllocator.h" />
     <ClInclude Include="Include\DX12Common.h" />
     <ClInclude Include="Include\EditorCommands.h" />
     <ClInclude Include="Include\EditorCommon.h" />

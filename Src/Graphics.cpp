@@ -2339,30 +2339,42 @@ ID3D12DescriptorHeap* Graphics::GetImGuiSrvHeap() const
 
 D3D12_CPU_DESCRIPTOR_HANDLE Graphics::AllocateSRV()
 {
-    D3D12_CPU_DESCRIPTOR_HANDLE handle{};
+    return AllocateSRVPair().cpu;
+}
+
+DescriptorAllocation Graphics::AllocateSRVPair()
+{
+    static DescriptorAllocator allocator;
+    static ID3D12DescriptorHeap* initializedHeap = nullptr;
 
     auto& gfx = Graphics::GetInstance();
-
     ID3D12DescriptorHeap* heap = gfx.GetImGuiSrvHeap();
-    ID3D12Device* dev = gfx.GetDevice();
+    ID3D12Device* device = gfx.GetDevice();
+    if (!heap || !device)
+    {
+        allocator.Reset();
+        initializedHeap = nullptr;
+        return {};
+    }
 
-    if (!heap || !dev)
-        return handle;
+    if (initializedHeap != heap)
+    {
+        if (!allocator.Initialize(device, heap, 4))
+        {
+            Logger::Log(LogLevel::Error, "[DX12] Failed to initialize shared SRV descriptor allocator.", "[DX12]");
+            initializedHeap = nullptr;
+            return {};
+        }
+        initializedHeap = heap;
+        Logger::Log(LogLevel::Info, std::format(
+            "[DX12] Shared SRV allocator initialized: first={} capacity={}",
+            allocator.GetFirstIndex(), allocator.GetCapacity()), "[DX12]");
+    }
 
-    const UINT inc = dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-    const D3D12_CPU_DESCRIPTOR_HANDLE start = heap->GetCPUDescriptorHandleForHeapStart();
-
-    // Slot 0 reserved for ImGui font.
-    // Slot 1 reserved for SceneRT.
-    // Reserve a small fixed range for engine-owned SRVs to avoid collisions with backend allocations.
-    static constexpr UINT kEngineSrvReservationStart = 64;
-
-    static UINT s_srvDescriptorIndex = kEngineSrvReservationStart;
-
-    handle.ptr = start.ptr + (SIZE_T)s_srvDescriptorIndex * (SIZE_T)inc;
-    s_srvDescriptorIndex++;
-
-    return handle;
+    const DescriptorAllocation allocation = allocator.Allocate();
+    if (!allocation)
+        Logger::Log(LogLevel::Error, "[DX12] Shared SRV descriptor allocator exhausted.", "[DX12]");
+    return allocation;
 }
 
 //===============================================
@@ -2682,29 +2694,13 @@ static void ImGui_SrvDescriptorAlloc(ImGui_ImplDX12_InitInfo* info, D3D12_CPU_DE
     *out_cpu_handle = {};
     *out_gpu_handle = {};
 
-    ID3D12DescriptorHeap* heap = info ? info->SrvDescriptorHeap : nullptr;
-    if (!heap)
-        heap = Graphics::GetInstance().GetImGuiSrvHeap();
-
-    ID3D12Device* dev = info ? info->Device : nullptr;
-    if (!dev)
-        dev = Graphics::GetInstance().GetDevice();
-
-    if (!heap || !dev)
+    (void)info;
+    const DescriptorAllocation allocation = Graphics::AllocateSRVPair();
+    if (!allocation)
         return;
 
-    const UINT inc = dev->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-
-    // Slot 0 reserved for the font. Slot 1 reserved for SceneRT.
-    // Reserve a small fixed range for engine-owned SRVs to avoid collisions with backend allocations.
-    static constexpr UINT kEngineSrvReservationStart = 64;
-
-    static UINT s_srvDescriptorIndex = kEngineSrvReservationStart;
-
-    out_cpu_handle->ptr = heap->GetCPUDescriptorHandleForHeapStart().ptr + (SIZE_T)s_srvDescriptorIndex * (SIZE_T)inc;
-    out_gpu_handle->ptr = heap->GetGPUDescriptorHandleForHeapStart().ptr + (UINT64)s_srvDescriptorIndex * (UINT64)inc;
-
-    s_srvDescriptorIndex++;
+    *out_cpu_handle = allocation.cpu;
+    *out_gpu_handle = allocation.gpu;
 }
 
 static void ImGui_SrvDescriptorFree(ImGui_ImplDX12_InitInfo* /*info*/, D3D12_CPU_DESCRIPTOR_HANDLE /*cpu_handle*/, D3D12_GPU_DESCRIPTOR_HANDLE /*gpu_handle*/)

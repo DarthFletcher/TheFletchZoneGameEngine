@@ -30,6 +30,7 @@
 
 // Phase 4A: engine-owned mesh container
 #include "Mesh.h"
+#include "DescriptorAllocator.h"
 
 // Phase 3A: scene render scaffolding (logs only).
 #include "Scene.h"
@@ -226,6 +227,7 @@ public:
     ID3D12CommandAllocator* GetCommandAllocatorRaw() const { return commandAllocator.Get(); }
 
     static D3D12_CPU_DESCRIPTOR_HANDLE AllocateSRV();
+    static DescriptorAllocation AllocateSRVPair();
 
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>& GetImguiHeap() { return imguiHeap; }
     Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> GetCommandList() const { return commandList; }
