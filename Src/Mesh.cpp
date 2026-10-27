@@ -12,6 +12,7 @@
 
 namespace
 {
+    // Builds the heap-property descriptor used by mesh buffer allocations.
     static D3D12_HEAP_PROPERTIES MakeHeapProps(D3D12_HEAP_TYPE type)
     {
         D3D12_HEAP_PROPERTIES p{};
@@ -23,6 +24,7 @@ namespace
         return p;
     }
 
+    // Builds a row-major buffer resource description for size bytes.
     static D3D12_RESOURCE_DESC MakeBufferDesc(UINT64 size)
     {
         D3D12_RESOURCE_DESC d{};
@@ -40,6 +42,7 @@ namespace
         return d;
     }
 
+    // Emits face-separated cube vertices, normals, UVs, and triangle indices.
     static void FillCubeData(std::vector<VertexPC>& vertices, std::vector<uint16_t>& indices)
     {
         vertices =
@@ -72,6 +75,7 @@ namespace
         indices = { 0,1,2,0,2,3, 4,5,6,4,6,7, 8,9,10,8,10,11, 12,13,14,12,14,15, 16,17,18,16,18,19, 20,21,22,20,22,23 };
     }
 
+    // Emits front/back plane faces so either winding can be rendered.
     static void FillPlaneData(std::vector<VertexPC>& vertices, std::vector<uint16_t>& indices)
     {
         vertices =
@@ -92,6 +96,7 @@ namespace
         };
     }
 
+    // Emits a latitude/longitude sphere mesh with normalized radial normals.
     static void FillSphereData(std::vector<VertexPC>& vertices, std::vector<uint16_t>& indices, uint32_t slices, uint32_t stacks)
     {
         slices = (std::max)(slices, 3u);
@@ -136,6 +141,7 @@ namespace
         }
     }
 
+    // Emits cone side and base geometry, including separate cap normals/UVs.
     static void FillConeData(std::vector<VertexPC>& vertices, std::vector<uint16_t>& indices, uint32_t slices)
     {
         slices = (std::max)(slices, 3u);
@@ -189,6 +195,7 @@ namespace
         }
     }
 
+    // Emits a wrapped major/minor ring torus mesh with periodic seams.
     static void FillTorusData(std::vector<VertexPC>& vertices, std::vector<uint16_t>& indices, uint32_t majorSegments, uint32_t minorSegments)
     {
         majorSegments = (std::max)(majorSegments, 8u);
@@ -243,6 +250,7 @@ namespace
         }
     }
 
+    // Emits two hemispherical rings around the capsule's central body.
     static void FillCapsuleData(std::vector<VertexPC>& vertices, std::vector<uint16_t>& indices, uint32_t slices, uint32_t hemiStacks)
     {
         slices = (std::max)(slices, 6u);
@@ -309,6 +317,7 @@ namespace
         }
     }
 
+    // Emits cylinder sides plus independently shaded top and bottom caps.
     static void FillCylinderData(std::vector<VertexPC>& vertices, std::vector<uint16_t>& indices, uint32_t slices)
     {
         slices = (std::max)(slices, 3u);
@@ -373,6 +382,8 @@ namespace
         }
     }
 
+    // Creates persistently usable upload-heap vertex/index buffers and fills
+    // their views. The returned MeshData owns the ComPtr resources.
     static bool CreateUploadMesh(ID3D12Device* device, const std::vector<VertexPC>& vertices, const std::vector<uint16_t>& indices, MeshData& outMesh)
     {
         if (!device || vertices.empty() || indices.empty())
@@ -409,6 +420,8 @@ namespace
         return true;
     }
 
+    // Blocks until value completes on fence; temporary upload resources depend
+    // on this wait before the helper returns.
     static void WaitForFence(ID3D12Fence* fence, HANDLE fenceEvent, UINT64 value)
     {
         if (!fence || !fenceEvent)
@@ -420,6 +433,9 @@ namespace
         }
     }
 
+    // Creates DEFAULT-heap buffers, copies through upload buffers, transitions
+    // them to vertex/index states, submits the copy, and waits on the fence
+    // before returning resources owned by outMesh.
     static bool CreateDefaultMesh(ID3D12Device* device, ID3D12GraphicsCommandList* commandList, ID3D12CommandAllocator* commandAllocator, ID3D12CommandQueue* queue, ID3D12Fence* fence, HANDLE fenceEvent, UINT64& inOutFenceValue, const std::vector<VertexPC>& vertices, const std::vector<uint16_t>& indices, MeshData& outMesh, const char* label)
     {
         if (!device || !commandList || !commandAllocator || !queue || !fence || !fenceEvent || vertices.empty() || indices.empty())
@@ -499,6 +515,7 @@ namespace
     }
 }
 
+// Generates and uploads a cube using the simple upload-heap path.
 bool CreateCubeMesh(ID3D12Device* device, MeshData& outMesh)
 {
     std::vector<VertexPC> vertices;
@@ -510,6 +527,7 @@ bool CreateCubeMesh(ID3D12Device* device, MeshData& outMesh)
     return ok;
 }
 
+// Generates and uploads a tessellated sphere.
 bool CreateSphereMesh(ID3D12Device* device, MeshData& outMesh, uint32_t slices, uint32_t stacks)
 {
     std::vector<VertexPC> vertices;
@@ -518,6 +536,7 @@ bool CreateSphereMesh(ID3D12Device* device, MeshData& outMesh, uint32_t slices, 
     return CreateUploadMesh(device, vertices, indices, outMesh);
 }
 
+// Generates and uploads a double-sided plane.
 bool CreatePlaneMesh(ID3D12Device* device, MeshData& outMesh)
 {
     std::vector<VertexPC> vertices;
@@ -526,6 +545,7 @@ bool CreatePlaneMesh(ID3D12Device* device, MeshData& outMesh)
     return CreateUploadMesh(device, vertices, indices, outMesh);
 }
 
+// Generates and uploads a capped cylinder.
 bool CreateCylinderMesh(ID3D12Device* device, MeshData& outMesh, uint32_t slices)
 {
     std::vector<VertexPC> vertices;
@@ -534,6 +554,7 @@ bool CreateCylinderMesh(ID3D12Device* device, MeshData& outMesh, uint32_t slices
     return CreateUploadMesh(device, vertices, indices, outMesh);
 }
 
+// Generates and uploads a capsule.
 bool CreateCapsuleMesh(ID3D12Device* device, MeshData& outMesh, uint32_t slices, uint32_t hemiStacks)
 {
     std::vector<VertexPC> vertices;
@@ -542,6 +563,7 @@ bool CreateCapsuleMesh(ID3D12Device* device, MeshData& outMesh, uint32_t slices,
     return CreateUploadMesh(device, vertices, indices, outMesh);
 }
 
+// Generates and uploads a torus.
 bool CreateTorusMesh(ID3D12Device* device, MeshData& outMesh, uint32_t majorSegments, uint32_t minorSegments)
 {
     std::vector<VertexPC> vertices;
@@ -550,6 +572,7 @@ bool CreateTorusMesh(ID3D12Device* device, MeshData& outMesh, uint32_t majorSegm
     return CreateUploadMesh(device, vertices, indices, outMesh);
 }
 
+// Generates and uploads a capped cone.
 bool CreateConeMesh(ID3D12Device* device, MeshData& outMesh, uint32_t slices)
 {
     std::vector<VertexPC> vertices;
@@ -558,6 +581,7 @@ bool CreateConeMesh(ID3D12Device* device, MeshData& outMesh, uint32_t slices)
     return CreateUploadMesh(device, vertices, indices, outMesh);
 }
 
+// Generates cube geometry into DEFAULT-heap buffers using the supplied upload command/fence context.
 bool CreateCubeMeshDefaultHeap(
     ID3D12Device* device,
     ID3D12GraphicsCommandList* commandList,
@@ -574,6 +598,7 @@ bool CreateCubeMeshDefaultHeap(
     return CreateDefaultMesh(device, commandList, commandAllocator, queue, fence, fenceEvent, inOutFenceValue, vertices, indices, outMesh, "CreateCubeMeshDefaultHeap: cube mesh created (DEFAULT heap).");
 }
 
+// Generates a tessellated sphere and synchronously uploads its buffers to the DEFAULT heap.
 bool CreateSphereMeshDefaultHeap(
     ID3D12Device* device,
     ID3D12GraphicsCommandList* commandList,
@@ -592,6 +617,7 @@ bool CreateSphereMeshDefaultHeap(
     return CreateDefaultMesh(device, commandList, commandAllocator, queue, fence, fenceEvent, inOutFenceValue, vertices, indices, outMesh, "CreateSphereMeshDefaultHeap: sphere mesh created (DEFAULT heap).");
 }
 
+// Generates a double-sided plane and synchronously uploads its buffers to the DEFAULT heap.
 bool CreatePlaneMeshDefaultHeap(
     ID3D12Device* device,
     ID3D12GraphicsCommandList* commandList,
@@ -608,6 +634,7 @@ bool CreatePlaneMeshDefaultHeap(
     return CreateDefaultMesh(device, commandList, commandAllocator, queue, fence, fenceEvent, inOutFenceValue, vertices, indices, outMesh, "CreatePlaneMeshDefaultHeap: plane mesh created (DEFAULT heap).");
 }
 
+// Generates a capped cylinder and synchronously uploads its buffers to the DEFAULT heap.
 bool CreateCylinderMeshDefaultHeap(
     ID3D12Device* device,
     ID3D12GraphicsCommandList* commandList,
@@ -625,6 +652,7 @@ bool CreateCylinderMeshDefaultHeap(
     return CreateDefaultMesh(device, commandList, commandAllocator, queue, fence, fenceEvent, inOutFenceValue, vertices, indices, outMesh, "CreateCylinderMeshDefaultHeap: cylinder mesh created (DEFAULT heap).");
 }
 
+// Generates a capsule with the requested radial and hemisphere tessellation, then uploads it.
 bool CreateCapsuleMeshDefaultHeap(
     ID3D12Device* device,
     ID3D12GraphicsCommandList* commandList,
@@ -643,6 +671,7 @@ bool CreateCapsuleMeshDefaultHeap(
     return CreateDefaultMesh(device, commandList, commandAllocator, queue, fence, fenceEvent, inOutFenceValue, vertices, indices, outMesh, "CreateCapsuleMeshDefaultHeap: capsule mesh created (DEFAULT heap).");
 }
 
+// Generates a torus and synchronously uploads its vertex/index buffers to the DEFAULT heap.
 bool CreateTorusMeshDefaultHeap(
     ID3D12Device* device,
     ID3D12GraphicsCommandList* commandList,
@@ -661,6 +690,7 @@ bool CreateTorusMeshDefaultHeap(
     return CreateDefaultMesh(device, commandList, commandAllocator, queue, fence, fenceEvent, inOutFenceValue, vertices, indices, outMesh, "CreateTorusMeshDefaultHeap: torus mesh created (DEFAULT heap).");
 }
 
+// Generates a capped cone and synchronously uploads its buffers to the DEFAULT heap.
 bool CreateConeMeshDefaultHeap(
     ID3D12Device* device,
     ID3D12GraphicsCommandList* commandList,

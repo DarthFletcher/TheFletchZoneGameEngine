@@ -7,6 +7,7 @@
 
 namespace
 {
+    // Finds a typed parameter inside a material without transferring ownership.
     MaterialParameter* FindParameter(Material& material, const std::string& name, MaterialParamType type)
     {
         for (auto& parameter : material.parameters)
@@ -19,6 +20,7 @@ namespace
     }
 }
 
+// Returns an unused name, defaulting empty requests to "Material".
 std::string MaterialManager::MakeUniqueMaterialName(const std::string& baseName) const
 {
     const std::string seed = baseName.empty() ? "Material" : baseName;
@@ -33,6 +35,7 @@ std::string MaterialManager::MakeUniqueMaterialName(const std::string& baseName)
     }
 }
 
+// Adds or updates a float parameter and mirrors recognized shader material fields.
 void Material::SetFloat(const std::string& paramName, float value)
 {
     if (MaterialParameter* parameter = FindParameter(*this, paramName, MaterialParamType::Float))
@@ -60,6 +63,7 @@ void Material::SetFloat(const std::string& paramName, float value)
         baseColor.z = value;
 }
 
+// Stores all three base-color components through the named parameter path.
 void Material::SetBaseColor(const DirectX::XMFLOAT3& color)
 {
     SetFloat("baseColorR", color.x);
@@ -67,6 +71,7 @@ void Material::SetBaseColor(const DirectX::XMFLOAT3& color)
     SetFloat("baseColorB", color.z);
 }
 
+// Adds or updates a borrowed texture parameter and mirrors recognized texture slots.
 void Material::SetTexture(const std::string& paramName, Texture* tex)
 {
     if (MaterialParameter* parameter = FindParameter(*this, paramName, MaterialParamType::Texture))
@@ -92,12 +97,15 @@ void Material::SetTexture(const std::string& paramName, Texture* tex)
         roughnessMap = tex;
 }
 
+// Returns the process-wide material manager singleton.
 MaterialManager& MaterialManager::GetInstance()
 {
     static MaterialManager instance;
     return instance;
 }
 
+// Creates a manager-owned material with default texture/scalar parameters, or
+// returns the existing material with the same name.
 Material* MaterialManager::CreateMaterial(const std::string& name)
 {
     if (name.empty())
@@ -127,6 +135,7 @@ Material* MaterialManager::CreateMaterial(const std::string& name)
     return outMaterial;
 }
 
+// Copies source, including its borrowed texture pointers, under a unique name.
 Material* MaterialManager::DuplicateMaterial(const Material& source, const std::string& newName)
 {
     const std::string copyName = MakeUniqueMaterialName(
@@ -178,6 +187,8 @@ bool MaterialManager::RenameMaterialByIndex(int index, const std::string& reques
     return true;
 }
 
+// Deletes a material, removes pending loads for it, repairs scene material
+// indices, and rebuilds the scene instance upload data.
 bool MaterialManager::DeleteMaterialByIndex(int index)
 {
     if (index < 0 || index >= static_cast<int>(m_MaterialOrder.size()))
@@ -224,6 +235,7 @@ bool MaterialManager::DeleteMaterialByIndex(int index)
     return true;
 }
 
+// Looks up an owned material by its registry name; returned pointers remain manager-owned.
 Material* MaterialManager::GetMaterial(const std::string& name)
 {
     if (auto it = m_Materials.find(name); it != m_Materials.end())
@@ -232,6 +244,7 @@ Material* MaterialManager::GetMaterial(const std::string& name)
     return nullptr;
 }
 
+// Resolves a stable order index to the corresponding manager-owned material.
 Material* MaterialManager::GetMaterialByIndex(int index)
 {
     if (index < 0 || index >= static_cast<int>(m_MaterialOrder.size()))
@@ -239,6 +252,7 @@ Material* MaterialManager::GetMaterialByIndex(int index)
     return GetMaterial(m_MaterialOrder[index]);
 }
 
+// Returns a pointer into the manager's ordered name list, or null for an invalid index.
 const std::string* MaterialManager::GetMaterialNameByIndex(int index) const
 {
     if (index < 0 || index >= static_cast<int>(m_MaterialOrder.size()))
@@ -246,11 +260,13 @@ const std::string* MaterialManager::GetMaterialNameByIndex(int index) const
     return &m_MaterialOrder[index];
 }
 
+// Returns the number of registered materials in stable UI/order-list order.
 int MaterialManager::GetMaterialCount() const
 {
     return static_cast<int>(m_MaterialOrder.size());
 }
 
+// Loads or retrieves a cached texture and assigns its borrowed pointer to the albedo slot.
 Texture* MaterialManager::LoadAlbedoTexture(Material* material, const std::string& texturePath)
 {
     if (!material)
@@ -267,6 +283,7 @@ Texture* MaterialManager::LoadAlbedoTexture(Material* material, const std::strin
     return texture;
 }
 
+// Loads or retrieves a cached texture and assigns its borrowed pointer to the normal slot.
 Texture* MaterialManager::LoadNormalTexture(Material* material, const std::string& texturePath)
 {
     if (!material)
@@ -283,6 +300,7 @@ Texture* MaterialManager::LoadNormalTexture(Material* material, const std::strin
     return texture;
 }
 
+// Loads or retrieves a cached texture and assigns its borrowed pointer to the metallic slot.
 Texture* MaterialManager::LoadMetallicTexture(Material* material, const std::string& texturePath)
 {
     if (!material)
@@ -299,6 +317,7 @@ Texture* MaterialManager::LoadMetallicTexture(Material* material, const std::str
     return texture;
 }
 
+// Loads or retrieves a cached texture and assigns its borrowed pointer to the roughness slot.
 Texture* MaterialManager::LoadRoughnessTexture(Material* material, const std::string& texturePath)
 {
     if (!material)
@@ -367,6 +386,7 @@ void MaterialManager::QueueNormalTextureLoad(Material* material, const std::stri
     m_PendingTextureLoads.push_back({ material, "normal", texturePath });
 }
 
+// Processes queued main-thread texture loads and assigns successful cache results.
 void MaterialManager::ProcessPendingTextureLoads()
 {
     if (m_PendingTextureLoads.empty())
@@ -386,6 +406,7 @@ void MaterialManager::ProcessPendingTextureLoads()
     }
 }
 
+// Assigns a non-owning texture pointer to the material's albedo parameter and slot.
 void MaterialManager::SetAlbedoTexture(Material* material, Texture* texture)
 {
     if (!material)
@@ -397,6 +418,7 @@ void MaterialManager::SetAlbedoTexture(Material* material, Texture* texture)
     material->SetTexture("albedo", texture);
 }
 
+// Assigns a non-owning texture pointer to the material's normal parameter and slot.
 void MaterialManager::SetNormalTexture(Material* material, Texture* texture)
 {
     if (!material)
@@ -408,6 +430,7 @@ void MaterialManager::SetNormalTexture(Material* material, Texture* texture)
     material->SetTexture("normal", texture);
 }
 
+// Assigns a non-owning texture pointer to the material's metallic parameter and slot.
 void MaterialManager::SetMetallicTexture(Material* material, Texture* texture)
 {
     if (!material)
@@ -419,6 +442,7 @@ void MaterialManager::SetMetallicTexture(Material* material, Texture* texture)
     material->SetTexture("metallicMap", texture);
 }
 
+// Assigns a non-owning texture pointer to the material's roughness parameter and slot.
 void MaterialManager::SetRoughnessTexture(Material* material, Texture* texture)
 {
     if (!material)
@@ -430,6 +454,7 @@ void MaterialManager::SetRoughnessTexture(Material* material, Texture* texture)
     material->SetTexture("roughnessMap", texture);
 }
 
+// Clears pending work and destroys all manager-owned Material objects.
 void MaterialManager::Shutdown()
 {
     m_PendingTextureLoads.clear();

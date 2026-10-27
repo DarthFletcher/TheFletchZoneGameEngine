@@ -19,16 +19,25 @@ public:
         View2D
     };
 
+    // Initializes the editor camera to its default perspective orbit view.
     SceneCamera();
 
+    // Returns the left-handed view matrix derived from eye, target, and up.
     DirectX::XMMATRIX GetView() const;
+    // Returns a perspective projection using aspect, clamped to a safe default.
     DirectX::XMMATRIX GetProj(float aspect) const;
+    // Returns an orthographic projection preserving the configured view height.
     DirectX::XMMATRIX GetOrthoProj(float aspect) const;
+    // Packages camera position, clip values, and selected projection matrices.
     CameraData GetCameraData(float aspect, bool ortho) const;
+    // Uses the camera's current projection mode when building CameraData.
     CameraData GetCameraData(float aspect) const;
 
+    // Sets the camera eye point in world space.
     void SetEye(float x, float y, float z) { eye_ = DirectX::XMVectorSet(x, y, z, 1.0f); }
+    // Sets the camera look-at target in world space.
     void SetTarget(float x, float y, float z) { target_ = DirectX::XMVectorSet(x, y, z, 1.0f); }
+    // Sets the camera up direction.
     void SetUp(float x, float y, float z) { up_ = DirectX::XMVectorSet(x, y, z, 0.0f); }
 
     void SetFovYRadians(float fovY) { fovY_ = fovY; }
@@ -38,12 +47,15 @@ public:
     void SetProjectionMode(ProjectionMode mode) { projectionMode_ = mode; }
     ProjectionMode GetProjectionMode() const { return projectionMode_; }
     void ToggleProjectionMode() { projectionMode_ = (projectionMode_ == ProjectionMode::Perspective) ? ProjectionMode::Orthographic : ProjectionMode::Perspective; }
+    // Updates and clamps mouse/gamepad navigation tuning values.
     void SetNavigationTuning(bool invertX, bool invertY, bool smoothLook, float lookSmoothing, float flyLookSpeed, float orbitLookSpeed, float flyMoveSpeed,
         float gamepadStickDeadzone, float gamepadLookSensitivity, float gamepadMoveSensitivity, float gamepadZoomSensitivity);
 
+    // Switches between 3D perspective and 2D orthographic editor presets.
     void SetViewPreset(ViewPreset preset);
     ViewPreset GetViewPreset() const { return viewPreset_; }
 
+    // Restores the default orbit pivot, orientation, distance, and projection.
     void ResetToDefaultView();
     void SetFrontView();
     void SetBackView();
@@ -52,9 +64,12 @@ public:
     void SetTopView();
     void SetBottomView();
 
+    // Moves the orbit pivot to position while preserving view direction.
     void FocusOn(const DirectX::XMFLOAT3& position, float distance = 5.0f);
     void FocusOnPoint(const DirectX::XMFLOAT3& position, float distance = 5.0f) { FocusOn(position, distance); }
+    // Updates navigation using the default TFZ_RMB control scheme.
     void UpdateEditorNavigation(float deltaTime, bool allowInput);
+    // Consumes editor mouse/gamepad input for the selected navigation scheme.
     void UpdateEditorNavigation(float deltaTime, bool allowInput, CameraNavMode navMode);
 
     // Orbit camera controls (Scene view)

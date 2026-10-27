@@ -32,6 +32,7 @@ namespace
         float glowStrengthB = 0.08f;
     };
 
+    // Converts a path to an absolute, lexically normalized cache key.
     std::string NormalizeTexturePath(const std::string& path)
     {
         std::filesystem::path fsPath(path);
@@ -46,6 +47,7 @@ namespace
         return fsPath.string();
     }
 
+    // Derives the GPU descriptor handle corresponding to a CPU handle in heap.
     D3D12_GPU_DESCRIPTOR_HANDLE ComputeGpuHandle(
         ID3D12DescriptorHeap* heap,
         ID3D12Device* device,
@@ -68,6 +70,7 @@ namespace
         return gpuHandle;
     }
 
+    // Returns the procedural color palette selected by presetId.
     BuiltInSkyPalette GetBuiltInSkyPalette(const std::string& presetId)
     {
         if (_stricmp(presetId.c_str(), "Day") == 0)
@@ -87,12 +90,16 @@ namespace
     }
 }
 
+// Returns the process-wide texture cache and GPU-resource owner.
 TextureManager& TextureManager::GetInstance()
 {
     static TextureManager instance;
     return instance;
 }
 
+// Creates a cached RGBA texture, uploads through temporary command resources,
+// waits for completion, transitions COPY_DEST to PIXEL_SHADER_RESOURCE, and
+// allocates the SRV used by later material bindings.
 Texture* TextureManager::CreateTextureFromPixels(const std::string& key, const void* pixels, int width, int height)
 {
     if (key.empty() || !pixels || width <= 0 || height <= 0)
@@ -297,6 +304,8 @@ Texture* TextureManager::CreateTextureFromPixels(const std::string& key, const v
     return outTexture;
 }
 
+// Creates a six-face cached cubemap, synchronously uploads all subresources,
+// transitions the resource for shader access, and creates a TEXTURECUBE SRV.
 Texture* TextureManager::CreateTextureCubeFromPixels(const std::string& key, const std::array<const void*, 6>& facePixels, int width, int height)
 {
     if (key.empty() || width <= 0 || height <= 0)
@@ -510,6 +519,8 @@ Texture* TextureManager::CreateTextureCubeFromPixels(const std::string& key, con
     return outTexture;
 }
 
+// Normalizes path, returns a cache hit when available, otherwise decodes RGBA
+// pixels with stb_image and delegates GPU creation to CreateTextureFromPixels.
 Texture* TextureManager::LoadTexture(const std::string& path)
 {
     if (path.empty())
@@ -551,6 +562,7 @@ Texture* TextureManager::LoadTexture(const std::string& path)
     return texture;
 }
 
+// Normalizes and validates six equal-sized faces, then loads and caches a cubemap.
 Texture* TextureManager::LoadCubemap(const std::array<std::string, 6>& facePaths)
 {
     bool hasAnyFace = false;
@@ -633,23 +645,27 @@ Texture* TextureManager::LoadCubemap(const std::array<std::string, 6>& facePaths
     return texture;
 }
 
+// Returns a cached 1x1 opaque-white texture for material defaults.
 Texture* TextureManager::GetWhiteTexture()
 {
     static constexpr unsigned char kWhitePixel[4] = { 255, 255, 255, 255 };
     return CreateTextureFromPixels("__builtin__/white", kWhitePixel, 1, 1);
 }
 
+// Returns a cached flat-normal texture used when no normal map is bound.
 Texture* TextureManager::GetDefaultNormalTexture()
 {
     static constexpr unsigned char kDefaultNormalPixel[4] = { 128, 128, 255, 255 };
     return CreateTextureFromPixels("__builtin__/default_normal", kDefaultNormalPixel, 1, 1);
 }
 
+// Returns the built-in Sunset sky texture as the default sky fallback.
 Texture* TextureManager::GetDefaultSkyTexture()
 {
     return GetBuiltInSkyTexture("Sunset");
 }
 
+// Generates, uploads, and caches a procedural sky panorama for the requested palette preset.
 Texture* TextureManager::GetBuiltInSkyTexture(const std::string& presetId)
 {
     constexpr int kWidth = 256;
@@ -689,6 +705,7 @@ Texture* TextureManager::GetBuiltInSkyTexture(const std::string& presetId)
     return CreateTextureFromPixels(key, pixels.data(), kWidth, kHeight);
 }
 
+// Releases every cached TextureRecord and invalidates previously returned pointers.
 void TextureManager::Shutdown()
 {
     m_Textures.clear();

@@ -13,6 +13,7 @@ using namespace DirectX;
 
 namespace
 {
+    // Normalizes v unless it is effectively zero, in which case fallback is used.
     static XMVECTOR NormalizeOrFallback(XMVECTOR v, XMVECTOR fallback)
     {
         if (XMVectorGetX(XMVector3LengthSq(v)) < 1e-6f)
@@ -20,6 +21,7 @@ namespace
         return XMVector3Normalize(v);
     }
 
+    // Applies a signed deadzone and response curve to a stick value.
     static float ApplyGamepadResponse(float value, float deadzone, float exponent = 1.6f)
     {
         const float sign = (value < 0.0f) ? -1.0f : 1.0f;
@@ -31,6 +33,7 @@ namespace
         return sign * std::pow((std::clamp)(normalized, 0.0f, 1.0f), exponent);
     }
 
+    // Applies a one-sided deadzone and response curve to a trigger value.
     static float ApplyGamepadTriggerResponse(float value, float deadzone, float exponent = 1.35f)
     {
         if (value <= deadzone)
@@ -39,6 +42,7 @@ namespace
         return std::pow((std::clamp)(normalized, 0.0f, 1.0f), exponent);
     }
 
+    // Derives a minimum orbit distance from the current scene selection bounds.
     static float ComputeOrbitMinDistance()
     {
         DirectX::XMFLOAT3 selectionCenter{};
@@ -104,11 +108,13 @@ namespace
     }
 }
 
+// Initializes camera state by selecting the default perspective orbit view.
 SceneCamera::SceneCamera()
 {
     ResetToDefaultView();
 }
 
+// Restores the standard 3D orbit orientation and recomputes eye/target vectors.
 void SceneCamera::ResetToDefaultView()
 {
     projectionMode_ = ProjectionMode::Perspective;
@@ -128,6 +134,7 @@ void SceneCamera::ResetToDefaultView()
     orbitInteracting_ = false;
 }
 
+// Sets an orthographic front view around the current orbit pivot.
 void SceneCamera::SetFrontView()
 {
     projectionMode_ = ProjectionMode::Orthographic;
@@ -139,6 +146,7 @@ void SceneCamera::SetFrontView()
     orbitInteracting_ = false;
 }
 
+// Sets an orthographic back view around the current orbit pivot.
 void SceneCamera::SetBackView()
 {
     projectionMode_ = ProjectionMode::Orthographic;
@@ -150,6 +158,7 @@ void SceneCamera::SetBackView()
     orbitInteracting_ = false;
 }
 
+// Sets an orthographic right view around the current orbit pivot.
 void SceneCamera::SetRightView()
 {
     projectionMode_ = ProjectionMode::Orthographic;
@@ -161,6 +170,7 @@ void SceneCamera::SetRightView()
     orbitInteracting_ = false;
 }
 
+// Sets an orthographic left view around the current orbit pivot.
 void SceneCamera::SetLeftView()
 {
     projectionMode_ = ProjectionMode::Orthographic;
@@ -172,6 +182,7 @@ void SceneCamera::SetLeftView()
     orbitInteracting_ = false;
 }
 
+// Sets an orthographic top view around the current orbit pivot.
 void SceneCamera::SetTopView()
 {
     projectionMode_ = ProjectionMode::Orthographic;
@@ -183,6 +194,7 @@ void SceneCamera::SetTopView()
     orbitInteracting_ = false;
 }
 
+// Sets an orthographic bottom view around the current orbit pivot.
 void SceneCamera::SetBottomView()
 {
     projectionMode_ = ProjectionMode::Orthographic;
@@ -194,11 +206,13 @@ void SceneCamera::SetBottomView()
     orbitInteracting_ = false;
 }
 
+// Builds a left-handed look-at view matrix from the current camera vectors.
 XMMATRIX SceneCamera::GetView() const
 {
     return XMMatrixLookAtLH(eye_, target_, up_);
 }
 
+// Builds the perspective projection, replacing non-positive aspect ratios with 1.
 XMMATRIX SceneCamera::GetProj(float aspect) const
 {
     if (aspect <= 0.0f)
@@ -206,6 +220,7 @@ XMMATRIX SceneCamera::GetProj(float aspect) const
     return XMMatrixPerspectiveFovLH(fovY_, aspect, nearZ_, farZ_);
 }
 
+// Builds the orthographic projection from the configured view height and aspect.
 XMMATRIX SceneCamera::GetOrthoProj(float aspect) const
 {
     if (aspect <= 0.0f)
@@ -216,6 +231,7 @@ XMMATRIX SceneCamera::GetOrthoProj(float aspect) const
     return XMMatrixOrthographicLH(w, h, nearZ_, farZ_);
 }
 
+// Produces the render-facing camera packet using either perspective or ortho.
 CameraData SceneCamera::GetCameraData(float aspect, bool ortho) const
 {
     CameraData data{};
@@ -233,11 +249,13 @@ CameraData SceneCamera::GetCameraData(float aspect, bool ortho) const
     return data;
 }
 
+// Produces camera data using the camera's active projection mode.
 CameraData SceneCamera::GetCameraData(float aspect) const
 {
     return GetCameraData(aspect, projectionMode_ == ProjectionMode::Orthographic);
 }
 
+// Changes editor preset and rebuilds orientation/projection state for 2D or 3D.
 void SceneCamera::SetViewPreset(ViewPreset preset)
 {
     if (viewPreset_ == preset)
@@ -278,6 +296,7 @@ void SceneCamera::SetViewPreset(ViewPreset preset)
     }
 }
 
+// Stores clamped mouse/gamepad navigation settings used by UpdateEditorNavigation.
 void SceneCamera::SetNavigationTuning(bool invertX, bool invertY, bool smoothLook, float lookSmoothing, float flyLookSpeed, float orbitLookSpeed, float flyMoveSpeed,
     float gamepadStickDeadzone, float gamepadLookSensitivity, float gamepadMoveSensitivity, float gamepadZoomSensitivity)
 {
@@ -294,6 +313,7 @@ void SceneCamera::SetNavigationTuning(bool invertX, bool invertY, bool smoothLoo
     gamepadZoomSensitivity_ = (std::clamp)(gamepadZoomSensitivity, 0.25f, 3.0f);
 }
 
+// Returns the current eye position in world space.
 DirectX::XMFLOAT3 SceneCamera::GetPosition() const
 {
     XMFLOAT3 p{};
@@ -301,6 +321,7 @@ DirectX::XMFLOAT3 SceneCamera::GetPosition() const
     return p;
 }
 
+// Returns the normalized forward basis derived from yaw and pitch.
 DirectX::XMFLOAT3 SceneCamera::GetForward() const
 {
     XMVECTOR forward{}, right{}, up{};
@@ -310,6 +331,7 @@ DirectX::XMFLOAT3 SceneCamera::GetForward() const
     return f;
 }
 
+// Returns the normalized right basis derived from yaw and pitch.
 DirectX::XMFLOAT3 SceneCamera::GetRight() const
 {
     XMVECTOR forward{}, right{}, up{};
@@ -319,6 +341,7 @@ DirectX::XMFLOAT3 SceneCamera::GetRight() const
     return r;
 }
 
+// Returns the normalized up basis derived from yaw and pitch.
 DirectX::XMFLOAT3 SceneCamera::GetUp() const
 {
     XMVECTOR forward{}, right{}, up{};
@@ -328,6 +351,7 @@ DirectX::XMFLOAT3 SceneCamera::GetUp() const
     return u;
 }
 
+// Re-centers orbit navigation on position while retaining the current view direction.
 void SceneCamera::FocusOn(const XMFLOAT3& position, float distance)
 {
     distance_ = (std::clamp)(distance, ComputeOrbitMinDistance(), 500.0f);
@@ -340,11 +364,15 @@ void SceneCamera::FocusOn(const XMFLOAT3& position, float distance)
     SyncYawPitchFromView(eye_, target_, yaw_, pitch_);
 }
 
+// Delegates navigation to the default TFZ_RMB control scheme.
 void SceneCamera::UpdateEditorNavigation(float deltaTime, bool allowInput)
 {
     UpdateEditorNavigation(deltaTime, allowInput, CameraNavMode::TFZ_RMB);
 }
 
+// Consumes accumulated ImGui mouse/gamepad input and updates orbit, pan, dolly,
+// fly, and orthographic zoom state. When input is disallowed, transient input
+// state is cleared so a later frame cannot inherit stale controls.
 void SceneCamera::UpdateEditorNavigation(float deltaTime, bool allowInput, CameraNavMode navMode)
 {
     if (!allowInput)
@@ -688,6 +716,7 @@ void SceneCamera::UpdateEditorNavigation(float deltaTime, bool allowInput, Camer
     }
 }
 
+// Applies legacy orbit/pan/zoom deltas with an optional precision speed scale.
 void SceneCamera::UpdateOrbit(float deltaX, float deltaY, float wheelDelta, bool orbit, bool pan, bool precision)
 {
     const float orbitSpeed = precision ? 0.0035f : 0.01f;

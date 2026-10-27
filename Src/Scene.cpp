@@ -37,6 +37,7 @@ namespace
 {
     using Microsoft::WRL::ComPtr;
 
+    // Returns the local-space bounding radius used for primitive picking/culling.
     static float GetPrimitiveLocalBoundingRadius(ScenePrimitive primitive)
     {
         switch (primitive)
@@ -59,6 +60,7 @@ namespace
         }
     }
 
+    // Emits an editor scene event without taking ownership of entity.
     static void EmitSceneEvent(SceneEventType type, SceneInstance* entity = nullptr, float strength = 1.0f)
     {
         if (!g_engineInstance)
@@ -118,6 +120,7 @@ namespace
         return nullptr;
     }
 
+    // Builds an instance's local scale-rotation-translation matrix.
     static DirectX::XMMATRIX BuildSceneInstanceLocal(const SceneInstance& instance)
     {
         using namespace DirectX;
@@ -126,6 +129,8 @@ namespace
             XMMatrixTranslation(instance.position.x, instance.position.y, instance.position.z);
     }
 
+    // Recursively composes local transforms with parents, with a depth guard
+    // preventing malformed hierarchy cycles from recursing indefinitely.
     static DirectX::XMMATRIX BuildSceneInstanceWorldRecursive(const SceneInstance& instance, int depth = 0)
     {
         using namespace DirectX;
@@ -149,6 +154,7 @@ namespace
         return BuildSceneInstanceWorldRecursive(instance);
     }
 
+    // Tests the parent chain while bounding traversal against cyclic data.
     static bool IsDescendantOf(uint32_t instanceId, uint32_t potentialAncestorId)
     {
         const SceneInstance* current = FindSceneInstanceByIdConst(instanceId);
@@ -162,6 +168,7 @@ namespace
         return false;
     }
 
+    // Appends a root and all descendants once, preserving hierarchy traversal order.
     static void AppendSubtreeInstanceIds(uint32_t rootInstanceId, std::vector<uint32_t>& outIds)
     {
         if (rootInstanceId == 0)
@@ -185,6 +192,7 @@ namespace
     }
 
 
+    // Decomposes a matrix into SceneInstance local position/rotation/scale.
     static bool DecomposeWorldToLocal(const DirectX::XMMATRIX& localMatrix, SceneInstance& instance)
     {
         using namespace DirectX;
@@ -307,6 +315,7 @@ namespace
         }
     }
 
+    // Unprojects a viewport pixel through the supplied camera into a world ray.
     static Ray ScreenPointToWorldRay(float mouseX, float mouseY, float viewportWidth, float viewportHeight, const CameraData& camera)
     {
         using namespace DirectX;
@@ -391,6 +400,7 @@ namespace
         return RayIntersectsAABB(localRay, mons, maxs, outT);
     }
 
+    // Tests active visible instances and returns the nearest bounds hit.
     static bool FindClosestInstanceHit(const Ray& ray, int& outBestIndex, float& outBestT)
     {
         outBestIndex = -1;
@@ -424,6 +434,7 @@ namespace
         return Scene::TrySelectInstanceFromRay(ray.origin, ray.direction);
     }
 
+    // Updates legacy animated instance matrices from bounds and elapsed time.
     static void UpdateAnimatedInstances(
         std::vector<InstanceData>& instances,
         const std::vector<Sphere>& instanceBounds,
@@ -567,6 +578,7 @@ namespace
         bool initLogged = false;
     };
 
+    // Resolves the configured skybox to a cached 2D or cubemap Texture pointer.
     static void RefreshSceneSkyboxTexture()
     {
         g_SceneSkyboxTexture = nullptr;
@@ -632,6 +644,7 @@ namespace
         return d;
     }
 
+    // Builds line-list vertices for the selected grid plane and axis styling.
     static std::vector<VertexPC> BuildGridVertices(const SceneGridSettings& settings, GridPlane plane, float planeOffset)
     {
         const int divisions = (std::clamp)(settings.divisions, 2, 200);
@@ -742,6 +755,7 @@ namespace
         }
     }
 
+    // Rebuilds and uploads the grid vertex buffer when settings or view plane change.
     static void UpdateGridGeometry(ID3D12Device* device)
     {
         GridPlane desiredPlane = GridPlane::XZ;
@@ -836,6 +850,8 @@ namespace
         }
     }
 
+    // Lazily creates scene root signatures, shaders, PSOs, and grid resources.
+    // Resource creation is intentionally outside Scene::Render's command phase.
     static void EnsureSceneResources(ID3D12Device* device)
     {
         Graphics::GetInstance().AssertNotInRender("EnsureSceneResources()");
@@ -1331,6 +1347,8 @@ namespace
         RefreshSceneSkyboxTexture();
     }
 
+    // Parses the project's compact scene/prefab JSON representation into one instance. Prefab records
+    // omit runtime scene IDs and parents, while scene and multi-instance records require them.
     static bool ParseSceneInstanceFromJson(const std::string& content, SceneInstance& outInstance, bool readIdAndParent)
     {
         auto readNumber = [&](const std::string& key, float& outValue) -> bool
@@ -1425,6 +1443,7 @@ namespace
         return true;
     }
 
+    // Escapes the JSON characters supported by the hand-written serializer.
     static std::string EscapeJsonString(const std::string& value)
     {
         std::string escaped;
@@ -1444,6 +1463,7 @@ namespace
         return escaped;
     }
 
+    // Reverses EscapeJsonString for strings read from scene and prefab files.
     static std::string UnescapeJsonString(const std::string& value)
     {
         std::string result;
@@ -1471,6 +1491,7 @@ namespace
         return result;
     }
 
+    // Returns a copy with leading and trailing whitespace removed.
     static std::string TrimStringCopy(std::string value)
     {
         const auto isSpace = [](unsigned char c) { return std::isspace(c) != 0; };
@@ -1479,6 +1500,7 @@ namespace
         return value;
     }
 
+    // Normalizes an asset category and supplies the on-disk default when it is empty.
     static std::string NormalizePrefabCategory(std::string category)
     {
         category = TrimStringCopy(std::move(category));
@@ -1487,6 +1509,7 @@ namespace
         return category;
     }
 
+    // Removes surrounding whitespace from one prefab tag.
     static std::string NormalizePrefabTag(std::string tag)
     {
         return TrimStringCopy(std::move(tag));
@@ -1495,6 +1518,7 @@ namespace
     static bool TryReadJsonStringField(const std::string& content, const std::string& key, std::string& outValue);
     static bool TryLoadPrefabAssetText(const std::string& path, std::string& outContent);
 
+    // Trims tags and removes empty or case-insensitive duplicates while preserving first spelling/order.
     static std::vector<std::string> NormalizePrefabTags(const std::vector<std::string>& tags)
     {
         std::vector<std::string> normalized;
@@ -1539,6 +1563,7 @@ namespace
         PrefabVariantOverrides Overrides;
     };
 
+    // Derives a category from an Assets/Prefabs subdirectory, or returns General outside that tree.
     static std::string InferPrefabCategoryFromPath(const std::string& path)
     {
         const std::filesystem::path prefabPath(path);
@@ -1552,6 +1577,7 @@ namespace
         return "General";
     }
 
+    // Resolves a relative base-prefab reference against the referencing asset's directory.
     static std::string ResolvePrefabReferencePath(const std::string& sourcePath, const std::string& referencePath)
     {
         if (referencePath.empty())
@@ -1565,6 +1591,7 @@ namespace
         return resolved.lexically_normal().string();
     }
 
+    // Reads and resolves a prefab's optional basePrefab field without loading inherited instances.
     static bool TryReadPrefabBaseReferenceRaw(const std::string& path, std::string& outBasePrefabPath)
     {
         outBasePrefabPath.clear();
@@ -1579,6 +1606,7 @@ namespace
         return true;
     }
 
+    // Walks base-prefab references and rejects repeated normalized paths as an inheritance cycle.
     static bool TryCollectPrefabInheritanceChain(const std::string& path, std::string* outCyclePath)
     {
         std::unordered_set<std::string> visited;
@@ -1601,6 +1629,7 @@ namespace
         return true;
     }
 
+    // Reads one numeric JSON field using the same lightweight parser used by scene loading.
     static bool TryReadJsonFloatField(const std::string& content, const std::string& key, float& outValue)
     {
         const size_t keyPos = content.find(key);
@@ -1617,6 +1646,7 @@ namespace
         return true;
     }
 
+    // Reads a true/false JSON field and leaves the output unchanged when the field is absent/invalid.
     static bool TryReadJsonBoolField(const std::string& content, const std::string& key, bool& outValue)
     {
         const size_t keyPos = content.find(key);
@@ -1641,6 +1671,7 @@ namespace
         return false;
     }
 
+    // Reads three comma-separated numeric values from a JSON array field.
     static bool TryReadJsonFloat3ArrayField(const std::string& content, const std::string& key, DirectX::XMFLOAT3& outValue)
     {
         const size_t keyPos = content.find(key);
@@ -1657,6 +1688,7 @@ namespace
         return (stream >> outValue.x >> outValue.y >> outValue.z) ? true : false;
     }
 
+    // Tests a proposed base reference against the complete existing inheritance chain.
     static bool WouldPrefabReferenceCreateCycle(const std::string& prefabPath, const std::string& candidateBasePath, std::string* outCyclePath)
     {
         const std::string normalizedPrefabPath = std::filesystem::path(prefabPath).lexically_normal().string();
@@ -1687,6 +1719,7 @@ namespace
         return false;
     }
 
+    // Reads and unescapes one quoted JSON string field.
     static bool TryReadJsonStringField(const std::string& content, const std::string& key, std::string& outValue)
     {
         const size_t keyPos = content.find(key);
@@ -1711,6 +1744,7 @@ namespace
         return true;
     }
 
+    // Reads the per-property override flags stored in a prefab variant record.
     static PrefabVariantOverrides ParsePrefabVariantOverridesFromJson(const std::string& content)
     {
         PrefabVariantOverrides overrides{};
@@ -1738,6 +1772,7 @@ namespace
         return overrides;
     }
 
+    // Reads a JSON array of quoted strings, returning false for malformed delimiters.
     static bool TryReadJsonStringArrayField(const std::string& content, const std::string& key, std::vector<std::string>& outValues)
     {
         outValues.clear();
@@ -1780,6 +1815,7 @@ namespace
         return true;
     }
 
+    // Loads a prefab file as text; parsing is intentionally handled by the callers.
     static bool TryLoadPrefabAssetText(const std::string& path, std::string& outContent)
     {
         std::ifstream file(path);
@@ -1789,6 +1825,7 @@ namespace
         return true;
     }
 
+    // Replaces or inserts the normalized category field in an existing prefab document.
     static bool UpsertPrefabCategoryField(std::string& content, const std::string& category)
     {
         const std::string escapedCategory = EscapeJsonString(NormalizePrefabCategory(category));
@@ -1825,6 +1862,7 @@ namespace
         return true;
     }
 
+    // Serializes prefab tags as an escaped JSON string array.
     static std::string BuildPrefabTagsJsonArray(const std::vector<std::string>& tags)
     {
         std::string result = "[";
@@ -1838,6 +1876,7 @@ namespace
         return result;
     }
 
+    // Replaces or inserts the normalized tags field without reformatting the rest of the asset.
     static bool UpsertPrefabTagsField(std::string& content, const std::vector<std::string>& tags)
     {
         const std::string serializedTags = BuildPrefabTagsJsonArray(NormalizePrefabTags(tags));
@@ -1871,6 +1910,7 @@ namespace
         return true;
     }
 
+    // Writes already serialized prefab text, truncating the target file.
     static bool SavePrefabAssetText(const std::string& path, const std::string& content)
     {
         std::ofstream file(path, std::ios::trunc);
@@ -1880,6 +1920,7 @@ namespace
         return file.good();
     }
 
+    // Writes one scene/prefab instance using the shared field names and optional runtime IDs.
     static void WriteSceneInstanceJson(std::ostream& out, const SceneInstance& instance, bool includeIdAndParent, int indentSpaces)
     {
         const std::string indent(static_cast<size_t>(indentSpaces), ' ');
@@ -1908,6 +1949,7 @@ namespace
         out << indent << "}";
     }
 
+    // Writes one variant record, including only the data and override flags consumed by variant loading.
     static void WritePrefabVariantInstanceJson(std::ostream& out, const PrefabVariantInstance& instance, int indentSpaces)
     {
         const std::string indent(static_cast<size_t>(indentSpaces), ' ');
@@ -1940,6 +1982,7 @@ namespace
         out << indent << "}";
     }
 
+    // Loads a base prefab without inheritance; supports both single-object and instances-array formats.
     static bool TryLoadPrefabAssetInstancesRaw(const std::string& path, std::vector<SceneInstance>& outInstances)
     {
         outInstances.clear();
@@ -1998,6 +2041,7 @@ namespace
         return !outInstances.empty();
     }
 
+    // Matches a variant to its base record by local ID first, then progressively weaker identity fields.
     static SceneInstance* FindBestMatchingPrefabInstance(std::vector<SceneInstance>& instances, const PrefabVariantInstance& variant)
     {
         if (variant.Instance.prefabLocalInstanceId != 0)
@@ -2041,6 +2085,7 @@ namespace
         return nullptr;
     }
 
+    // Loads variant records and their property override flags without applying them to a base.
     static bool TryLoadPrefabVariantInstancesRaw(const std::string& path, std::vector<PrefabVariantInstance>& outInstances)
     {
         outInstances.clear();
@@ -2102,6 +2147,7 @@ namespace
         return !outInstances.empty();
     }
 
+    // Resolves the full prefab inheritance chain, then applies this asset's explicit overrides in order.
     static bool TryLoadPrefabAssetInstances(const std::string& path, std::vector<SceneInstance>& outInstances)
     {
         outInstances.clear();
@@ -2149,6 +2195,7 @@ namespace
         return !outInstances.empty();
     }
 
+    // Loads the source prefab for an instantiated scene object and selects its matching local record.
     static bool TryLoadPrefabForInstance(const SceneInstance& instance, SceneInstance& outPrefab)
     {
         if (instance.prefabSourcePath.empty())
@@ -2169,6 +2216,7 @@ namespace
         return true;
     }
 
+    // Serializes one instance as a version-1 prefab, preserving existing metadata when available.
     static bool SavePrefabAsset(const std::string& path, const SceneInstance& prefab)
     {
         std::filesystem::path outPath(path);
@@ -2220,6 +2268,7 @@ uint32_t Scene::s_SelectedInstanceId = 0;
 uint32_t Scene::s_HoveredInstanceId = 0;
 std::vector<uint32_t> Scene::s_SelectedInstanceIds;
 
+// Returns the CPU-visible, frustum-filtered instance array without transferring ownership.
 const InstanceData* Scene::GetVisibleInstancesCPU()
 {
     return s_VisibleInstancesScratch.empty() ? nullptr : s_VisibleInstancesScratch.data();
@@ -2241,11 +2290,14 @@ bool Scene::s_InstancesDirty = true;
 uint64_t Scene::s_InstanceDataVersion = 1;
 uint64_t Scene::s_InstanceUploadedVersion = 0;
 
+// Returns the CPU render-instance array; the Scene class retains ownership.
 const InstanceData* Scene::GetInstancesCPU() { return s_Instances.empty() ? nullptr : s_Instances.data(); }
 UINT Scene::GetInstanceCount() { return (UINT)s_SceneInstances.size(); }
 uint64_t Scene::GetInstanceDataVersion() { return s_InstanceDataVersion; }
 uint64_t Scene::GetInstanceUploadedVersion() { return s_InstanceUploadedVersion; }
+// Marks CPU instance data changed so the next upload can publish a new version.
 void Scene::MarkInstancesDirty() { s_InstancesDirty = true; ++s_InstanceDataVersion; }
+// Records the version that has been copied to the GPU instance buffer.
 void Scene::MarkInstancesUploaded(uint64_t version) { s_InstancesDirty = false; s_InstanceUploadedVersion = version; }
 ID3D12Resource* Scene::GetInstanceDefaultBuffer() { return s_InstanceBufferDefault.Get(); }
 const std::vector<SceneInstance>& Scene::GetInstances() { return s_SceneInstances; }
@@ -2283,6 +2335,8 @@ const SceneInstance* Scene::GetMainCameraInstance()
     return firstEnabledCamera;
 }
 
+// Builds render camera matrices from the active enabled scene camera and its
+// world transform. Returns false when no active camera or world matrix exists.
 bool Scene::TryBuildMainCameraData(float aspect, CameraData& outCameraData)
 {
     using namespace DirectX;
@@ -2345,6 +2399,8 @@ void Scene::UpdateLastRenderCameraData(const CameraData& camera)
     g_HasLastRenderCameraData = true;
 }
 
+// Ensures the upload-backed instance buffer and structured SRV can hold the
+// requested count, growing capacity by powers of two and retaining the SRV slot.
 void Scene::EnsureInstanceBufferDefault(ID3D12Device* device, UINT requiredCount)
 {
     if (!device)
@@ -2471,6 +2527,8 @@ namespace
     }
 }
 
+// Converts authoring SceneInstance records into transposed render matrices and
+// matching bounds. Selection/hover colors are applied here before GPU upload.
 void Scene::RebuildRenderInstancesFromSceneData()
 {
     using namespace DirectX;
@@ -2498,6 +2556,8 @@ void Scene::RebuildRenderInstancesFromSceneData()
     }
 }
 
+// Creates the default scene layout when marked dirty, including a fallback main
+// camera, then rebuilds render data and marks the instance version dirty.
 void Scene::EnsureInstancesInitialized()
 {
     if (!s_SceneLayoutDirty)
@@ -2562,16 +2622,19 @@ void Scene::EnsureInstancesInitialized()
 #endif
 }
 
+// Reports whether all scene PSOs, root signature, and grid resources are available for rendering.
 bool Scene::IsReady()
 {
     return !g_scene.initFailed && g_scene.rootSig && g_scene.pso && g_scene.skyboxPso && g_scene.skyboxCubemapPso && g_scene.gridPso && g_scene.gridVb;
 }
 
+// Returns statistics collected by the most recent render pass.
 SceneStats Scene::GetLastStats()
 {
     return s_LastStats;
 }
 
+// Stores clamped grid settings and invalidates grid geometry when its dimensions change.
 void Scene::SetGridSettings(const SceneGridSettings& settings)
 {
     const float clampedExtent = (std::clamp)(settings.extent, 1.0f, 200.0f);
@@ -2589,11 +2652,13 @@ void Scene::SetGridSettings(const SceneGridSettings& settings)
     g_SceneGridSettings.divisions = clampedDivisions;
 }
 
+// Returns the effective, clamped grid settings.
 SceneGridSettings Scene::GetGridSettings()
 {
     return g_SceneGridSettings;
 }
 
+// Stores clamped skybox settings and refreshes the selected cached sky texture.
 void Scene::SetSkyboxSettings(const SceneSkyboxSettings& settings)
 {
     g_SceneSkyboxSettings = settings;
@@ -2612,11 +2677,13 @@ void Scene::SetSkyboxSettings(const SceneSkyboxSettings& settings)
     RefreshSceneSkyboxTexture();
 }
 
+// Returns the effective skybox settings.
 SceneSkyboxSettings Scene::GetSkyboxSettings()
 {
     return g_SceneSkyboxSettings;
 }
 
+// Stores gameplay decay settings after enforcing valid duration and count ranges.
 void Scene::SetVaultGameplaySettings(const VaultGameplaySettings& settings)
 {
     g_VaultGameplaySettings.nodeDecayDuration = (std::max)(settings.nodeDecayDuration, 0.5f);
@@ -2624,22 +2691,26 @@ void Scene::SetVaultGameplaySettings(const VaultGameplaySettings& settings)
     g_VaultGameplaySettings.maxDecayedNodes = (std::max)(1, settings.maxDecayedNodes);
 }
 
+// Returns the effective vault gameplay settings.
 VaultGameplaySettings Scene::GetVaultGameplaySettings()
 {
     return g_VaultGameplaySettings;
 }
 
+// Sets the requested generated-scene size and defers rebuilding until initialization.
 void Scene::SetTargetInstanceCount(uint32_t count)
 {
     s_TargetInstanceCount = (std::max)(1u, count);
     s_SceneLayoutDirty = true;
 }
 
+// Returns the requested generated-scene size.
 uint32_t Scene::GetTargetInstanceCount()
 {
     return s_TargetInstanceCount;
 }
 
+// Removes invalid/cyclic parents and selection IDs after scene edits or deserialization.
 void Scene::ValidateSelection()
 {
     for (auto& instance : s_SceneInstances)
@@ -2663,6 +2734,7 @@ void Scene::ValidateSelection()
         s_SelectedInstanceIds.end());
 }
 
+// Selects an instance by vector index, clearing selection for an invalid index.
 void Scene::SetSelectedInstanceIndex(int index)
 {
     if (index < 0 || static_cast<size_t>(index) >= s_SceneInstances.size())
@@ -2674,6 +2746,7 @@ void Scene::SetSelectedInstanceIndex(int index)
     SetSelectedInstanceId(s_SceneInstances[(size_t)index].instanceId);
 }
 
+// Returns the active selection's current vector index, or -1 when none exists.
 int Scene::GetSelectedInstanceIndex()
 {
     if (s_SelectedInstanceId == 0)
@@ -2688,6 +2761,7 @@ int Scene::GetSelectedInstanceIndex()
     return -1;
 }
 
+// Replaces the active and multi-selection state and emits the selection event.
 void Scene::SetSelectedInstanceId(uint32_t instanceId)
 {
     s_SelectedInstanceId = instanceId;
@@ -2698,16 +2772,19 @@ void Scene::SetSelectedInstanceId(uint32_t instanceId)
     EmitSceneEvent(SceneEventType::EntitySelected, GetSelectedInstance(), 0.6f);
 }
 
+// Returns the active selection ID, or zero when no instance is active.
 uint32_t Scene::GetSelectedInstanceId()
 {
     return s_SelectedInstanceId;
 }
 
+// Tests membership in the multi-selection list.
 bool Scene::IsInstanceSelected(uint32_t instanceId)
 {
     return std::find(s_SelectedInstanceIds.begin(), s_SelectedInstanceIds.end(), instanceId) != s_SelectedInstanceIds.end();
 }
 
+// Adds a valid unselected ID and makes it the active selection.
 void Scene::AddSelectedInstanceId(uint32_t instanceId)
 {
     if (instanceId == 0 || IsInstanceSelected(instanceId))
@@ -2719,6 +2796,7 @@ void Scene::AddSelectedInstanceId(uint32_t instanceId)
     EmitSceneEvent(SceneEventType::EntitySelected, GetSelectedInstance(), 0.6f);
 }
 
+// Removes an ID and promotes the last remaining ID if it was active.
 void Scene::RemoveSelectedInstanceId(uint32_t instanceId)
 {
     if (instanceId == 0)
@@ -2730,6 +2808,7 @@ void Scene::RemoveSelectedInstanceId(uint32_t instanceId)
     ValidateSelection();
 }
 
+// Adds or removes an ID according to its current selection state.
 void Scene::ToggleSelectedInstanceId(uint32_t instanceId)
 {
     if (instanceId == 0)
@@ -2741,12 +2820,14 @@ void Scene::ToggleSelectedInstanceId(uint32_t instanceId)
         AddSelectedInstanceId(instanceId);
 }
 
+// Clears both active and multi-selection state.
 void Scene::ClearSelection()
 {
     s_SelectedInstanceId = 0;
     s_SelectedInstanceIds.clear();
 }
 
+// Restores editor selection IDs, discarding IDs no longer present in the scene.
 void Scene::RestoreSelectionState(uint32_t activeInstanceId, const std::vector<uint32_t>& selectedInstanceIds)
 {
     s_SelectedInstanceId = activeInstanceId;
@@ -2759,11 +2840,13 @@ void Scene::RestoreSelectionState(uint32_t activeInstanceId, const std::vector<u
     EmitSceneEvent(SceneEventType::EntitySelected, GetSelectedInstance(), 0.6f);
 }
 
+// Returns a read-only reference to the current multi-selection IDs.
 const std::vector<uint32_t>& Scene::GetSelectedInstanceIds()
 {
     return s_SelectedInstanceIds;
 }
 
+// Computes the average world position of selected instances.
 bool Scene::TryGetSelectionCenter(DirectX::XMFLOAT3& outCenter)
 {
     if (s_SelectedInstanceIds.empty())
@@ -2791,6 +2874,7 @@ bool Scene::TryGetSelectionCenter(DirectX::XMFLOAT3& outCenter)
     return true;
 }
 
+// Computes a sphere enclosing selected world-space bounds for camera focus/navigation.
 bool Scene::TryGetSelectionBounds(DirectX::XMFLOAT3& outCenter, float& outRadius)
 {
     outCenter = {};
@@ -2822,6 +2906,7 @@ bool Scene::TryGetSelectionBounds(DirectX::XMFLOAT3& outCenter, float& outRadius
     return true;
 }
 
+// Returns the selection center, falling back to the active instance world position.
 DirectX::XMFLOAT3 Scene::GetSelectionCenterOrActivePosition()
 {
     DirectX::XMFLOAT3 center{};
@@ -2831,6 +2916,7 @@ DirectX::XMFLOAT3 Scene::GetSelectionCenterOrActivePosition()
     return GetInstanceWorldPosition(s_SelectedInstanceId);
 }
 
+// Removes selected descendants whose parent is also selected, leaving subtree roots.
 void Scene::FilterRootInstanceIds(const std::vector<uint32_t>& instanceIds, std::vector<uint32_t>& outRootIds)
 {
     outRootIds.clear();
@@ -2848,6 +2934,7 @@ void Scene::FilterRootInstanceIds(const std::vector<uint32_t>& instanceIds, std:
     }
 }
 
+// Captures parent/local/world state for hierarchy-edit undo or restoration.
 void Scene::CaptureParentTransformState(const std::vector<uint32_t>& instanceIds, std::vector<ParentTransformState>& outStates)
 {
     outStates.clear();
@@ -2875,6 +2962,7 @@ void Scene::CaptureParentTransformState(const std::vector<uint32_t>& instanceIds
     }
 }
 
+// Restores captured parent and local-transform state, then rebuilds render data.
 bool Scene::RestoreParentTransformState(const std::vector<ParentTransformState>& states)
 {
     if (states.empty())
@@ -2909,6 +2997,7 @@ bool Scene::RestoreParentTransformState(const std::vector<ParentTransformState>&
     return true;
 }
 
+// Serializes selected root subtrees, retaining IDs and parent links for clipboard/paste restoration.
 bool Scene::SerializeInstances(const std::vector<uint32_t>& instanceIds, std::string& outData)
 {
     outData.clear();
@@ -2942,6 +3031,7 @@ bool Scene::SerializeInstances(const std::vector<uint32_t>& instanceIds, std::st
     return true;
 }
 
+// Appends serialized instances when their IDs do not collide, then rebuilds render data.
 bool Scene::DeserializeInstances(const std::string& data, std::vector<uint32_t>& outRestoredIds)
 {
     outRestoredIds.clear();
@@ -2986,6 +3076,7 @@ bool Scene::DeserializeInstances(const std::string& data, std::vector<uint32_t>&
     return true;
 }
 
+// Validates that a proposed parent exists and would not create a self-parent or cycle.
 bool Scene::CanParentInstance(uint32_t childInstanceId, uint32_t parentInstanceId)
 {
     if (childInstanceId == 0)
@@ -2999,6 +3090,7 @@ bool Scene::CanParentInstance(uint32_t childInstanceId, uint32_t parentInstanceI
     return !IsDescendantOf(parentInstanceId, childInstanceId);
 }
 
+// Checks whether the child's world matrix can be decomposed into local TRS under a new parent.
 bool Scene::CanPreserveWorldTransformOnReparent(uint32_t childInstanceId, uint32_t parentInstanceId, std::string* outReason)
 {
     if (outReason)
@@ -3034,6 +3126,7 @@ bool Scene::CanPreserveWorldTransformOnReparent(uint32_t childInstanceId, uint32
     return true;
 }
 
+// Changes hierarchy membership and optionally recomputes local TRS so the child's world transform stays fixed.
 bool Scene::SetParentInstance(uint32_t childInstanceId, uint32_t parentInstanceId, bool keepWorldTransform)
 {
     SceneInstance* child = FindSceneInstanceByIdMutable(childInstanceId);
@@ -3073,6 +3166,7 @@ bool Scene::SetParentInstance(uint32_t childInstanceId, uint32_t parentInstanceI
     return true;
 }
 
+// Returns an instance's parent ID, or zero for missing/root instances.
 uint32_t Scene::GetParentInstanceId(uint32_t instanceId)
 {
     if (const SceneInstance* instance = FindSceneInstanceByIdConst(instanceId))
@@ -3080,6 +3174,7 @@ uint32_t Scene::GetParentInstanceId(uint32_t instanceId)
     return 0;
 }
 
+// Returns false when the instance or any ancestor is inactive or the chain is malformed.
 bool Scene::IsInstanceActiveInHierarchy(uint32_t instanceId)
 {
     const SceneInstance* current = FindSceneInstanceByIdConst(instanceId);
@@ -3095,6 +3190,7 @@ bool Scene::IsInstanceActiveInHierarchy(uint32_t instanceId)
     return false;
 }
 
+// Extracts the translation from an instance's recursively composed world transform.
 DirectX::XMFLOAT3 Scene::GetInstanceWorldPosition(uint32_t instanceId)
 {
     if (const SceneInstance* instance = FindSceneInstanceByIdConst(instanceId))
@@ -3106,6 +3202,7 @@ DirectX::XMFLOAT3 Scene::GetInstanceWorldPosition(uint32_t instanceId)
     return {};
 }
 
+// Writes an instance's recursively composed world matrix and reports whether the ID exists.
 bool Scene::TryGetInstanceWorldMatrix(uint32_t instanceId, DirectX::XMFLOAT4X4& outWorld)
 {
     if (const SceneInstance* instance = FindSceneInstanceByIdConst(instanceId))
@@ -3116,6 +3213,7 @@ bool Scene::TryGetInstanceWorldMatrix(uint32_t instanceId, DirectX::XMFLOAT4X4& 
     return false;
 }
 
+// Returns the direct children of a parent in scene storage order.
 std::vector<uint32_t> Scene::GetChildInstanceIds(uint32_t parentInstanceId)
 {
     std::vector<uint32_t> result;
@@ -3127,16 +3225,19 @@ std::vector<uint32_t> Scene::GetChildInstanceIds(uint32_t parentInstanceId)
     return result;
 }
 
+// Converts a viewport point through the last render camera and performs replacement selection.
 bool Scene::TrySelectInstanceAtViewportPoint(float mouseX, float mouseY, float viewportWidth, float viewportHeight)
 {
     return TrySelectInstanceAtViewportPoint(mouseX, mouseY, viewportWidth, viewportHeight, false, false);
 }
 
+// Performs replacement selection using a world-space picking ray.
 bool Scene::TrySelectInstanceFromRay(const DirectX::XMFLOAT3& rayOrigin, const DirectX::XMFLOAT3& rayDir)
 {
     return TrySelectInstanceFromRay(rayOrigin, rayDir, false, false);
 }
 
+// Performs additive/toggle selection after converting the viewport point to a world-space ray.
 bool Scene::TrySelectInstanceAtViewportPoint(float mouseX, float mouseY, float viewportWidth, float viewportHeight, bool additive, bool toggle)
 {
     if (!g_HasLastRenderCameraData)
@@ -3146,6 +3247,7 @@ bool Scene::TrySelectInstanceAtViewportPoint(float mouseX, float mouseY, float v
     return TrySelectInstanceFromRay(ray.origin, ray.direction, additive, toggle);
 }
 
+// Selects the closest active/renderable hit, optionally preserving or toggling existing selection.
 bool Scene::TrySelectInstanceFromRay(const DirectX::XMFLOAT3& rayOrigin, const DirectX::XMFLOAT3& rayDir, bool additive, bool toggle)
 {
     Ray ray{};
@@ -3174,6 +3276,7 @@ bool Scene::TrySelectInstanceFromRay(const DirectX::XMFLOAT3& rayOrigin, const D
     return s_SelectedInstanceId != 0;
 }
 
+// Converts a viewport point through the last render camera and updates hover state.
 bool Scene::TryHoverInstanceAtViewportPoint(float mouseX, float mouseY, float viewportWidth, float viewportHeight)
 {
     if (!g_HasLastRenderCameraData)
@@ -3183,6 +3286,7 @@ bool Scene::TryHoverInstanceAtViewportPoint(float mouseX, float mouseY, float vi
     return TryHoverInstanceFromRay(ray.origin, ray.direction);
 }
 
+// Updates the hovered ID to the closest active/renderable ray hit.
 bool Scene::TryHoverInstanceFromRay(const DirectX::XMFLOAT3& rayOrigin, const DirectX::XMFLOAT3& rayDir)
 {
     Ray ray{};
@@ -3201,16 +3305,19 @@ bool Scene::TryHoverInstanceFromRay(const DirectX::XMFLOAT3& rayOrigin, const Di
     return true;
 }
 
+// Clears the hover ID used by picking feedback and render coloring.
 void Scene::ClearHoveredInstance()
 {
     s_HoveredInstanceId = 0;
 }
 
+// Returns the currently hovered instance ID, or zero.
 uint32_t Scene::GetHoveredInstanceId()
 {
     return s_HoveredInstanceId;
 }
 
+// Copies the active instance's local transform for editor manipulation.
 bool Scene::GetSelectedInstanceTransform(DirectX::XMFLOAT3& outPosition, DirectX::XMFLOAT3& outRotation, DirectX::XMFLOAT3& outScale)
 {
     SceneInstance* selected = GetSelectedInstance();
@@ -3223,6 +3330,7 @@ bool Scene::GetSelectedInstanceTransform(DirectX::XMFLOAT3& outPosition, DirectX
     return true;
 }
 
+// Deletes all selected IDs, including the active ID when it is the only selection.
 void Scene::DeleteSelectedInstance()
 {
     std::vector<uint32_t> selectedIds = s_SelectedInstanceIds;
@@ -3234,6 +3342,7 @@ void Scene::DeleteSelectedInstance()
     DeleteInstances(selectedIds);
 }
 
+// Deletes requested instances, unparents surviving children while preserving their world transforms, and refreshes render data.
 bool Scene::DeleteInstances(const std::vector<uint32_t>& instanceIds)
 {
     std::unordered_set<uint32_t> idsToDelete;
@@ -3282,6 +3391,7 @@ bool Scene::DeleteInstances(const std::vector<uint32_t>& instanceIds)
     return true;
 }
 
+// Deletes one nonzero instance ID through the common multi-delete path.
 bool Scene::DeleteInstanceById(uint32_t instanceId)
 {
     if (instanceId == 0)
@@ -3290,6 +3400,7 @@ bool Scene::DeleteInstanceById(uint32_t instanceId)
     return DeleteInstances({ instanceId });
 }
 
+// Duplicates selected root subtrees with fresh monotonic IDs and remapped internal parent links.
 bool Scene::DuplicateInstances(const std::vector<uint32_t>& sourceInstanceIds, std::vector<uint32_t>& outCreatedInstanceIds)
 {
     outCreatedInstanceIds.clear();
@@ -3348,6 +3459,7 @@ bool Scene::DuplicateInstances(const std::vector<uint32_t>& sourceInstanceIds, s
     return true;
 }
 
+// Duplicates the current selection and selects all newly created instances.
 void Scene::DuplicateSelectedInstance()
 {
     std::vector<uint32_t> selectedIds = s_SelectedInstanceIds;
@@ -3358,11 +3470,13 @@ void Scene::DuplicateSelectedInstance()
     DuplicateInstances(selectedIds, createdIds);
 }
 
+// Creates an unrendered empty scene instance at the supplied local/root position.
 void Scene::CreateEmpty(const DirectX::XMFLOAT3& position)
 {
     CreatePrimitive(ScenePrimitive::Empty, position);
 }
 
+// Creates a hidden camera instance and makes it main only when no explicit main camera exists.
 void Scene::CreateCamera(const DirectX::XMFLOAT3& position)
 {
     SceneInstance instance{};
@@ -3393,6 +3507,7 @@ void Scene::CreateCamera(const DirectX::XMFLOAT3& position)
     EmitSceneEvent(SceneEventType::EntitySelected, createdInstance, 0.8f);
 }
 
+// Replaces an existing instance name when both ID and name are valid.
 bool Scene::RenameInstance(uint32_t instanceId, const std::string& newName)
 {
     if (instanceId == 0 || newName.empty())
@@ -3406,41 +3521,49 @@ bool Scene::RenameInstance(uint32_t instanceId, const std::string& newName)
     return true;
 }
 
+// Creates and selects a cube primitive.
 void Scene::CreateCube(const DirectX::XMFLOAT3& position)
 {
     CreatePrimitive(ScenePrimitive::Cube, position);
 }
 
+// Creates and selects a sphere primitive.
 void Scene::CreateSphere(const DirectX::XMFLOAT3& position)
 {
     CreatePrimitive(ScenePrimitive::Sphere, position);
 }
 
+// Creates and selects a plane primitive.
 void Scene::CreatePlane(const DirectX::XMFLOAT3& position)
 {
     CreatePrimitive(ScenePrimitive::Plane, position);
 }
 
+// Creates and selects a cylinder primitive.
 void Scene::CreateCylinder(const DirectX::XMFLOAT3& position)
 {
     CreatePrimitive(ScenePrimitive::Cylinder, position);
 }
 
+// Creates and selects a capsule primitive.
 void Scene::CreateCapsule(const DirectX::XMFLOAT3& position)
 {
     CreatePrimitive(ScenePrimitive::Capsule, position);
 }
 
+// Creates and selects a torus primitive.
 void Scene::CreateTorus(const DirectX::XMFLOAT3& position)
 {
     CreatePrimitive(ScenePrimitive::Torus, position);
 }
 
+// Creates and selects a cone primitive.
 void Scene::CreateCone(const DirectX::XMFLOAT3& position)
 {
     CreatePrimitive(ScenePrimitive::Cone, position);
 }
 
+// Creates a root primitive with a fresh ID, rebuilds instance data, and emits creation/selection events.
 void Scene::CreatePrimitive(ScenePrimitive primitive, const DirectX::XMFLOAT3& position)
 {
     SceneInstance instance{};
@@ -3466,6 +3589,7 @@ void Scene::CreatePrimitive(ScenePrimitive primitive, const DirectX::XMFLOAT3& p
     EmitSceneEvent(SceneEventType::EntitySelected, createdInstance, 0.8f);
 }
 
+// Resets scene/settings state and creates one default main camera with ID allocation restarted at one.
 void Scene::NewScene()
 {
     SetSkyboxSettings({});
@@ -3488,6 +3612,7 @@ void Scene::NewScene()
     Logger::Log(LogLevel::Info, "Created new empty scene", "[Scene]");
 }
 
+// Converts the current selection into prefab-local records, preserving selected internal hierarchy and world-relative roots.
 static bool BuildSelectedPrefabInstances(std::vector<SceneInstance>& outPrefabInstances)
 {
     outPrefabInstances.clear();
@@ -3583,6 +3708,7 @@ static bool BuildSelectedPrefabInstances(std::vector<SceneInstance>& outPrefabIn
     return !outPrefabInstances.empty();
 }
 
+// Writes the current selection as a version-1 single-object or version-2 multi-instance prefab asset.
 bool Scene::SaveSelectedAsPrefab(const std::string& path)
 {
     SceneInstance* selected = GetSelectedInstance();
@@ -3644,21 +3770,25 @@ bool Scene::SaveSelectedAsPrefab(const std::string& path)
     return file.good();
 }
 
+// Loads a prefab and resolves all inherited records into standalone instance data.
 bool Scene::LoadPrefabAssetInstances(const std::string& path, std::vector<SceneInstance>& outInstances)
 {
     return TryLoadPrefabAssetInstances(path, outInstances);
 }
 
+// Returns the normalized path of a prefab's optional base asset.
 bool Scene::GetPrefabAssetBasePrefab(const std::string& path, std::string& outBasePrefabPath)
 {
     return TryReadPrefabBaseReferenceRaw(path, outBasePrefabPath);
 }
 
+// Validates the asset's inheritance chain and optionally reports the repeated path.
 bool Scene::HasCircularPrefabInheritance(const std::string& path, std::string* outCyclePath)
 {
     return TryCollectPrefabInheritanceChain(path, outCyclePath);
 }
 
+// Reads a prefab category, falling back to its Assets/Prefabs directory-derived category.
 bool Scene::GetPrefabAssetCategory(const std::string& path, std::string& outCategory)
 {
     outCategory = InferPrefabCategoryFromPath(path);
@@ -3673,6 +3803,7 @@ bool Scene::GetPrefabAssetCategory(const std::string& path, std::string& outCate
     return true;
 }
 
+// Reads and normalizes a prefab's tags; output is cleared before attempting the load.
 bool Scene::GetPrefabAssetTags(const std::string& path, std::vector<std::string>& outTags)
 {
     outTags.clear();
@@ -3687,6 +3818,7 @@ bool Scene::GetPrefabAssetTags(const std::string& path, std::vector<std::string>
     return true;
 }
 
+// Updates only the category field in an existing prefab file.
 bool Scene::SetPrefabAssetCategory(const std::string& path, const std::string& category)
 {
     std::string content;
@@ -3697,6 +3829,7 @@ bool Scene::SetPrefabAssetCategory(const std::string& path, const std::string& c
     return SavePrefabAssetText(path, content);
 }
 
+// Updates only the normalized tags field in an existing prefab file.
 bool Scene::SetPrefabAssetTags(const std::string& path, const std::vector<std::string>& tags)
 {
     std::string content;
@@ -3707,6 +3840,7 @@ bool Scene::SetPrefabAssetTags(const std::string& path, const std::vector<std::s
     return SavePrefabAssetText(path, content);
 }
 
+// Writes a version-3 variant containing only properties that differ from its resolved base records.
 bool Scene::SaveSelectedAsPrefabVariant(const std::string& path, const std::string& basePrefabPath)
 {
     if (basePrefabPath.empty())
@@ -3786,6 +3920,7 @@ bool Scene::SaveSelectedAsPrefabVariant(const std::string& path, const std::stri
     return file.good();
 }
 
+// Loads prefab records, assigns fresh scene IDs, remaps internal parents, offsets roots, and selects the result.
 bool Scene::InstantiatePrefab(const std::string& path, const DirectX::XMFLOAT3& position)
 {
     std::vector<SceneInstance> prefabInstances;
@@ -3836,6 +3971,7 @@ bool Scene::InstantiatePrefab(const std::string& path, const DirectX::XMFLOAT3& 
     return true;
 }
 
+// Saves the selected prefab instance back to its source, preserving variant inheritance when applicable.
 bool Scene::ApplySelectedToPrefab()
 {
     SceneInstance* selected = GetSelectedInstance();
@@ -3849,6 +3985,7 @@ bool Scene::ApplySelectedToPrefab()
     return SaveSelectedAsPrefab(selected->prefabSourcePath);
 }
 
+// Applies one supported property to the selected source prefab or variant and rewrites that asset.
 bool Scene::ApplySelectedPrefabProperty(PrefabProperty property)
 {
     SceneInstance* selected = GetSelectedInstance();
@@ -3902,6 +4039,7 @@ bool Scene::ApplySelectedPrefabProperty(PrefabProperty property)
     return true;
 }
 
+// Replaces the selected instance with its source values while retaining runtime ID, parent, source path, and position.
 bool Scene::RevertSelectedToPrefab()
 {
     SceneInstance* selected = GetSelectedInstance();
@@ -3928,6 +4066,7 @@ bool Scene::RevertSelectedToPrefab()
     return true;
 }
 
+// Restores one property from the selected instance's resolved source prefab.
 bool Scene::RevertSelectedPrefabProperty(PrefabProperty property)
 {
     SceneInstance* selected = GetSelectedInstance();
@@ -3967,6 +4106,7 @@ bool Scene::RevertSelectedPrefabProperty(PrefabProperty property)
     return true;
 }
 
+// Removes prefab source links from selected instances and their descendants without changing their transforms.
 bool Scene::UnpackSelectedPrefabs()
 {
     if (s_SelectedInstanceIds.empty() && s_SelectedInstanceId == 0)
@@ -4005,6 +4145,7 @@ bool Scene::UnpackSelectedPrefabs()
     return true;
 }
 
+// Compares an instantiated record with its resolved source and reports property-level overrides.
 bool Scene::TryGetPrefabOverrideState(uint32_t instanceId, PrefabOverrideState& outState)
 {
     outState = {};
@@ -4026,6 +4167,7 @@ bool Scene::TryGetPrefabOverrideState(uint32_t instanceId, PrefabOverrideState& 
     return true;
 }
 
+// Serializes settings and every scene instance, including stable IDs, parent IDs, and local transforms.
 std::string Scene::SerializeToString()
 {
     std::ostringstream out;
@@ -4081,6 +4223,7 @@ std::string Scene::SerializeToString()
     return out.str();
 }
 
+// Replaces scene state from serialized content, restores settings, repairs IDs, and supplies a fallback camera.
 bool Scene::LoadFromString(const std::string& content)
 {
     SceneSkyboxSettings loadedSkyboxSettings{};
@@ -4144,6 +4287,7 @@ bool Scene::LoadFromString(const std::string& content)
     return true;
 }
 
+// Creates parent directories and writes SerializeToString() to a scene file.
 bool Scene::SaveToFile(const std::string& path)
 {
     std::filesystem::path outPath(path);
@@ -4165,6 +4309,7 @@ bool Scene::SaveToFile(const std::string& path)
     return true;
 }
 
+// Reads a scene file and delegates parsing/state replacement to LoadFromString().
 bool Scene::LoadFromFile(const std::string& path)
 {
     std::ifstream file(path);
@@ -4182,6 +4327,7 @@ bool Scene::LoadFromFile(const std::string& path)
     return true;
 }
 
+// Initializes non-render scene resources, instance storage, default textures/materials, and PSOs.
 void Scene::InitializeResources(ID3D12Device* device)
 {
     Graphics::GetInstance().AssertNotInRender("Scene::InitializeResources()");
@@ -4197,6 +4343,8 @@ void Scene::InitializeResources(ID3D12Device* device)
     EnsureSceneResources(device);
 }
 
+// Records scene rendering into the caller-owned open command list; it does not own list lifecycle,
+// render-target transitions, fences, or camera lifetime.
 void Scene::Render(const SceneRenderContext& ctx)
 {
     s_LastStats = {};

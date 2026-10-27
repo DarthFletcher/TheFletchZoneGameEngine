@@ -163,21 +163,31 @@ enum class PrefabProperty : uint8_t
 class Scene
 {
 public:
+    // Records scene rendering into an already-open command list; the caller owns
+    // command-list lifecycle and render-target state transitions.
     static void Render(const SceneRenderContext& ctx);
+    // Creates scene PSOs/buffers outside the render phase for the supplied device.
     static void InitializeResources(ID3D12Device* device);
+    // Reports whether scene root signatures, PSOs, and grid resources are ready.
     static bool IsReady();
+    // Returns statistics from the most recent render pass.
     static SceneStats GetLastStats();
+    // Updates clamped grid settings and invalidates grid geometry when needed.
     static void SetGridSettings(const SceneGridSettings& settings);
     static SceneGridSettings GetGridSettings();
+    // Updates skybox settings and refreshes the cached sky texture.
     static void SetSkyboxSettings(const SceneSkyboxSettings& settings);
     static SceneSkyboxSettings GetSkyboxSettings();
     static void SetVaultGameplaySettings(const VaultGameplaySettings& settings);
     static VaultGameplaySettings GetVaultGameplaySettings();
+    // Sets the desired generated-scene count and marks layout data dirty.
     static void SetTargetInstanceCount(uint32_t count);
     static uint32_t GetTargetInstanceCount();
     static void UpdateLastRenderCameraData(const CameraData& camera);
 
+    // Unprojects a viewport point and updates selection using nearest bounds hit.
     static bool TrySelectInstanceAtViewportPoint(float mouseX, float mouseY, float viewportWidth, float viewportHeight);
+    // Selects the nearest active instance intersected by a world-space ray.
     static bool TrySelectInstanceFromRay(const DirectX::XMFLOAT3& rayOrigin, const DirectX::XMFLOAT3& rayDir);
     static bool TrySelectInstanceAtViewportPoint(float mouseX, float mouseY, float viewportWidth, float viewportHeight, bool additive, bool toggle);
     static bool TrySelectInstanceFromRay(const DirectX::XMFLOAT3& rayOrigin, const DirectX::XMFLOAT3& rayDir, bool additive, bool toggle);
@@ -193,10 +203,12 @@ public:
     static void AddSelectedInstanceId(uint32_t instanceId);
     static void RemoveSelectedInstanceId(uint32_t instanceId);
     static void ToggleSelectedInstanceId(uint32_t instanceId);
+    // Clears active and multi-selection state.
     static void ClearSelection();
     static void RestoreSelectionState(uint32_t activeInstanceId, const std::vector<uint32_t>& selectedInstanceIds);
     static const std::vector<uint32_t>& GetSelectedInstanceIds();
     static bool TryGetSelectionCenter(DirectX::XMFLOAT3& outCenter);
+    // Computes selection center/radius from world-space instance bounds.
     static bool TryGetSelectionBounds(DirectX::XMFLOAT3& outCenter, float& outRadius);
     static DirectX::XMFLOAT3 GetSelectionCenterOrActivePosition();
     static void FilterRootInstanceIds(const std::vector<uint32_t>& instanceIds, std::vector<uint32_t>& outRootIds);
@@ -204,6 +216,8 @@ public:
     static bool RestoreParentTransformState(const std::vector<ParentTransformState>& states);
     static bool CanParentInstance(uint32_t childInstanceId, uint32_t parentInstanceId);
     static bool CanPreserveWorldTransformOnReparent(uint32_t childInstanceId, uint32_t parentInstanceId, std::string* outReason = nullptr);
+    // Changes hierarchy parent, optionally recomputing local transform to keep
+    // the child's world transform unchanged.
     static bool SetParentInstance(uint32_t childInstanceId, uint32_t parentInstanceId, bool keepWorldTransform = true);
     static uint32_t GetParentInstanceId(uint32_t instanceId);
     static bool IsInstanceActiveInHierarchy(uint32_t instanceId);
@@ -220,8 +234,10 @@ public:
     static bool TryGetLastRenderCameraData(CameraData& outCamera);
     static void RebuildRenderInstancesFromSceneData();
     static void DeleteSelectedInstance();
+    // Deletes IDs and unparents surviving children before rebuilding render data.
     static bool DeleteInstances(const std::vector<uint32_t>& instanceIds);
     static bool DeleteInstanceById(uint32_t instanceId);
+    // Duplicates selected root subtrees, remaps internal parents, and selects copies.
     static bool DuplicateInstances(const std::vector<uint32_t>& sourceInstanceIds, std::vector<uint32_t>& outCreatedInstanceIds);
     static void DuplicateSelectedInstance();
     static bool RenameInstance(uint32_t instanceId, const std::string& newName);
@@ -234,7 +250,9 @@ public:
     static void CreateCapsule(const DirectX::XMFLOAT3& position = { 0.0f, 0.75f, 0.0f });
     static void CreateTorus(const DirectX::XMFLOAT3& position = { 0.0f, 0.5f, 0.0f });
     static void CreateCone(const DirectX::XMFLOAT3& position = { 0.0f, 0.5f, 0.0f });
+    // Creates an ID-bearing primitive record, selects it, and marks render data dirty.
     static void CreatePrimitive(ScenePrimitive primitive, const DirectX::XMFLOAT3& position = { 0.0f, 0.5f, 0.0f });
+    // Clears scene data and installs a fresh default main camera.
     static void NewScene();
     static bool LoadPrefabAssetInstances(const std::string& path, std::vector<SceneInstance>& outInstances);
     static bool GetPrefabAssetCategory(const std::string& path, std::string& outCategory);
@@ -245,16 +263,22 @@ public:
     static bool HasCircularPrefabInheritance(const std::string& path, std::string* outCyclePath = nullptr);
     static bool SaveSelectedAsPrefab(const std::string& path);
     static bool SaveSelectedAsPrefabVariant(const std::string& path, const std::string& basePrefabPath);
+    // Loads a prefab/variant, remaps IDs and parents, offsets root instances, and selects them.
     static bool InstantiatePrefab(const std::string& path, const DirectX::XMFLOAT3& position);
     static bool ApplySelectedToPrefab();
     static bool ApplySelectedPrefabProperty(PrefabProperty property);
     static bool RevertSelectedToPrefab();
     static bool RevertSelectedPrefabProperty(PrefabProperty property);
+    // Removes prefab source links from selected prefab subtrees without changing transforms.
     static bool UnpackSelectedPrefabs();
     static bool TryGetPrefabOverrideState(uint32_t instanceId, PrefabOverrideState& outState);
+    // Serializes selected root subtrees and descendants into scene-instance JSON.
     static bool SerializeInstances(const std::vector<uint32_t>& instanceIds, std::string& outData);
+    // Parses non-conflicting instance IDs, appends them, and rebuilds render data.
     static bool DeserializeInstances(const std::string& data, std::vector<uint32_t>& outRestoredIds);
+    // Serializes the complete scene and writes it to path.
     static bool SaveToFile(const std::string& path);
+    // Reads scene JSON from path and replaces current scene authoring data.
     static bool LoadFromFile(const std::string& path);
     static std::string SerializeToString();
     static bool LoadFromString(const std::string& content);
@@ -263,6 +287,7 @@ public:
     static UINT GetInstanceCount();
     static uint64_t GetInstanceDataVersion();
     static uint64_t GetInstanceUploadedVersion();
+    // Marks CPU render-instance data newer than the uploaded GPU version.
     static void MarkInstancesDirty();
     static void MarkInstancesUploaded(uint64_t version);
     static ID3D12Resource* GetInstanceDefaultBuffer();
