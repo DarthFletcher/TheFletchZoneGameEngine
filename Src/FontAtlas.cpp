@@ -30,17 +30,28 @@ namespace
         std::vector<uint8_t> pixels;
     };
 
+    // Checks whether DirectWrite returned a non-empty rasterization rectangle.
+    // Empty bounds are valid for glyphs such as whitespace and do not require
+    // an atlas pixel copy.
     static bool IsValidTextureBounds(const RECT& bounds)
     {
         return bounds.right > bounds.left && bounds.bottom > bounds.top;
     }
 }
 
+// Releases the GPU texture and descriptor owned by this atlas instance.
+// The CPU-side generated glyph data is released by normal member destruction.
 FontAtlas::~FontAtlas()
 {
     ReleaseGpu();
 }
 
+// Loads a TrueType font through DirectWrite, computes scaled line metrics, and
+// generates the printable ASCII glyph raster data in CPU memory.
+//
+// The atlas is regenerated from scratch, so any previously uploaded GPU
+// texture and descriptor are released before generation begins. Returns false
+// when the source font, DirectWrite objects, metrics, or glyph generation fail.
 bool FontAtlas::Generate(const std::string& fontPath, float pixelSize)
 {
     fontPath_.clear();
@@ -120,6 +131,13 @@ bool FontAtlas::Generate(const std::string& fontPath, float pixelSize)
     return true;
 }
 
+// Rasterizes printable ASCII glyphs with DirectWrite and packs their grayscale
+// pixels into the fixed 1024x1024 CPU atlas.
+//
+// Stores per-glyph bearings, advances, atlas positions, and normalized UVs.
+// Glyphs with empty raster bounds still receive metrics and an atlas entry,
+// which preserves lookup coverage for whitespace. Returns false if DirectWrite
+// cannot rasterize a glyph or the atlas has insufficient space.
 bool FontAtlas::GenerateGlyphs(IDWriteFactory* factory, IDWriteFontFace* fontFace, float pixelSize)
 {
     if (!factory || !fontFace)
@@ -240,6 +258,15 @@ bool FontAtlas::GenerateGlyphs(IDWriteFactory* factory, IDWriteFontFace* fontFac
     return true;
 }
 
+// Uploads the generated grayscale atlas into a default-heap R8 texture and
+// creates its shader-resource view in the shared shader-visible descriptor heap.
+//
+// The upload command list copies through an upload-heap buffer, transitions the
+// texture from COPY_DEST to PIXEL_SHADER_RESOURCE, and waits on a temporary
+// fence before releasing the temporary upload resources. This synchronous wait
+// is required because the upload buffer and command objects are local. The
+// method must be called outside rendering and returns false if device, queue,
+// resource, synchronization, or descriptor allocation setup fails.
 bool FontAtlas::UploadGpu()
 {
     if (pixels_.empty() || width_ <= 0 || height_ <= 0)
@@ -367,6 +394,10 @@ bool FontAtlas::UploadGpu()
     return true;
 }
 
+// Validates the generated atlas dimensions, pixel storage, printable ASCII
+// coverage, UV ranges, representative glyph metrics, and line metrics.
+// Clears outError on entry and fills it with the first detected problem;
+// returns true only when all expected CPU-side atlas data is valid.
 bool FontAtlas::ValidateAscii(std::string& outError) const
 {
     outError.clear();
@@ -410,6 +441,9 @@ bool FontAtlas::ValidateAscii(std::string& outError) const
     return true;
 }
 
+// Releases the atlas texture and descriptor association without changing the
+// generated CPU pixels or glyph metrics. The descriptor belongs to the shared
+// heap; this only clears this atlas's allocation record.
 void FontAtlas::ReleaseGpu()
 {
     texture_.Reset();
@@ -417,6 +451,9 @@ void FontAtlas::ReleaseGpu()
     descriptor_ = {};
 }
 
+// Finds a glyph by Unicode codepoint, falling back to the question-mark glyph
+// when the requested codepoint is not present. Returns nullptr only when both
+// the requested glyph and the fallback are unavailable.
 const FontGlyph* FontAtlas::FindGlyph(uint32_t codepoint) const
 {
     auto it = glyphs_.find(codepoint);

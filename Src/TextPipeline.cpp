@@ -9,6 +9,14 @@
 
 using Microsoft::WRL::ComPtr;
 
+// Compiles the text shaders and creates the text root signature and graphics
+// pipeline state for the supplied DX12 device.
+//
+// The root signature binds transform constants at b0, style constants at b1,
+// and the atlas SRV at t0 with a static clamp sampler. The PSO enables alpha
+// blending, disables culling and depth writes, and retains the created DX12
+// objects until Release or reinitialization. Returns false and records a
+// diagnostic message when shader, serialization, or pipeline creation fails.
 bool TextPipeline::Initialize(ID3D12Device* device)
 {
     Release();
@@ -141,6 +149,9 @@ bool TextPipeline::Initialize(ID3D12Device* device)
     return true;
 }
 
+// Releases the root signature and pipeline state and clears device/readiness
+// state. This class does not own the font atlas, descriptor heap, or command
+// queue, so those resources are unaffected.
 void TextPipeline::Release()
 {
     pipelineState_.Reset();

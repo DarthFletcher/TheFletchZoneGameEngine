@@ -10,6 +10,7 @@ struct DescriptorAllocation
     D3D12_GPU_DESCRIPTOR_HANDLE gpu{};
     uint32_t index = 0;
 
+    // Reports whether both descriptor handles were allocated successfully.
     explicit operator bool() const
     {
         return cpu.ptr != 0 && gpu.ptr != 0;
@@ -19,6 +20,8 @@ struct DescriptorAllocation
 class DescriptorAllocator
 {
 public:
+    // Initializes allocation state for a shader-visible CBV/SRV/UAV heap.
+    // The allocator does not own the heap and starts at the supplied index.
     bool Initialize(ID3D12Device* device, ID3D12DescriptorHeap* heap, uint32_t firstIndex)
     {
         if (!device || !heap || heap->GetDesc().Type != D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV ||
@@ -37,6 +40,7 @@ public:
         return firstIndex_ < capacity_;
     }
 
+    // Clears allocator state without releasing the externally owned heap.
     void Reset()
     {
         device_ = nullptr;
@@ -47,6 +51,8 @@ public:
         capacity_ = 0;
     }
 
+    // Allocates the next non-overlapping CPU/GPU descriptor pair.
+    // Returns an empty allocation when the heap is unavailable or exhausted.
     DescriptorAllocation Allocate()
     {
         DescriptorAllocation allocation{};
@@ -61,9 +67,13 @@ public:
         return allocation;
     }
 
+    // Returns the first index reserved for this allocator.
     uint32_t GetFirstIndex() const { return firstIndex_; }
+    // Returns the next descriptor index that will be allocated.
     uint32_t GetNextIndex() const { return nextIndex_; }
+    // Returns the descriptor capacity reported by the heap.
     uint32_t GetCapacity() const { return capacity_; }
+    // Returns the number of descriptors allocated since initialization.
     uint32_t GetAllocatedCount() const { return nextIndex_ - firstIndex_; }
 
 private:
