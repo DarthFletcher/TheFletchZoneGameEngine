@@ -15,6 +15,7 @@
 #include "UI.h"
 #include "EditorIcons.h"
 #include "ImGuiUtils.h"
+#include "FontAtlas.h"
 
 #include <format>
 #include <array>
@@ -2298,6 +2299,50 @@ namespace EditorPanels
                 ImGui::Text("Scene RT Pending Resize: %s", gfx.IsSceneRTPendingResize() ? "YES" : "NO");
                 if (gfx.IsSceneRTPendingResize())
                     ImGui::Text("Pending Scene RT: %u x %u", gfx.GetPendingSceneRTWidth(), gfx.GetPendingSceneRTHeight());
+
+                ImGui::Separator();
+                ImGui::TextUnformatted("Font Atlas Diagnostics");
+                static FontAtlas diagnosticFontAtlas;
+                static bool fontAtlasCpuValid = false;
+                static bool fontAtlasGpuValid = false;
+                static std::string fontAtlasValidationError;
+                if (ImGui::Button("Generate / Validate Font Atlas##Diagnostics"))
+                {
+                    if (diagnosticFontAtlas.GetFontPath().empty())
+                    {
+                        fontAtlasCpuValid = diagnosticFontAtlas.Generate("Assets/Fonts/Roboto-Medium.ttf", 32.0f);
+                        if (!fontAtlasCpuValid)
+                            fontAtlasValidationError = "CPU atlas generation failed.";
+                    }
+
+                    if (fontAtlasCpuValid)
+                    {
+                        fontAtlasCpuValid = diagnosticFontAtlas.ValidateAscii(fontAtlasValidationError);
+                        if (fontAtlasCpuValid)
+                            fontAtlasGpuValid = diagnosticFontAtlas.UploadGpu();
+                    }
+                    else
+                    {
+                        fontAtlasGpuValid = false;
+                    }
+                }
+                ImGui::Text("Font: %s", diagnosticFontAtlas.GetFontPath().empty() ? "<not generated>" : diagnosticFontAtlas.GetFontPath().c_str());
+                if (!diagnosticFontAtlas.GetFontPath().empty())
+                {
+                    ImGui::Text("Atlas: %d x %d | Glyphs: %llu", diagnosticFontAtlas.GetWidth(), diagnosticFontAtlas.GetHeight(), static_cast<unsigned long long>(diagnosticFontAtlas.GetGlyphCount()));
+                    const FontAtlasMetrics& metrics = diagnosticFontAtlas.GetMetrics();
+                    ImGui::Text("Metrics: ascent=%.2f descent=%.2f line=%.2f", metrics.ascent, metrics.descent, metrics.lineSpacing);
+                    if (const FontGlyph* glyph = diagnosticFontAtlas.FindGlyph('A'))
+                        ImGui::Text("Glyph A: size=%dx%d bearing=(%.2f,%.2f) advance=%.2f UV=(%.3f,%.3f)-(%.3f,%.3f)",
+                            glyph->width, glyph->height, glyph->bearingX, glyph->bearingY, glyph->advanceX,
+                            glyph->uv.x, glyph->uv.y, glyph->uv.z, glyph->uv.w);
+                    ImGui::Text("CPU validation: %s", fontAtlasCpuValid ? "PASS" : "FAIL");
+                    ImGui::Text("GPU upload/SRV: %s", fontAtlasGpuValid ? "PASS" : "FAIL");
+                    if (fontAtlasGpuValid)
+                        ImGui::Text("SRV descriptor index: %u", diagnosticFontAtlas.GetDescriptor().index);
+                    if (!fontAtlasValidationError.empty())
+                        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "%s", fontAtlasValidationError.c_str());
+                }
 
                 ImGui::Separator();
 

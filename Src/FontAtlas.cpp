@@ -244,14 +244,16 @@ bool FontAtlas::UploadGpu()
 {
     if (pixels_.empty() || width_ <= 0 || height_ <= 0)
         return false;
-
-    ReleaseGpu();
     Graphics& graphics = Graphics::GetInstance();
     graphics.AssertNotInRender("FontAtlas::UploadGpu");
     ID3D12Device* device = graphics.GetDevice();
     ID3D12CommandQueue* queue = graphics.GetCommandQueue();
     if (!device || !queue)
         return false;
+    if (IsGpuUploaded() && uploadDevice_ == device)
+        return true;
+
+    ReleaseGpu();
 
     D3D12_RESOURCE_DESC textureDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R8_UNORM, width_, height_);
     const CD3DX12_HEAP_PROPERTIES defaultHeap(D3D12_HEAP_TYPE_DEFAULT);
@@ -361,12 +363,57 @@ bool FontAtlas::UploadGpu()
     srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     srv.Texture2D.MipLevels = 1;
     device->CreateShaderResourceView(texture_.Get(), &srv, descriptor_.cpu);
+    uploadDevice_ = device;
+    return true;
+}
+
+bool FontAtlas::ValidateAscii(std::string& outError) const
+{
+    outError.clear();
+    if (width_ != 1024 || height_ != 1024)
+    {
+        outError = "Atlas dimensions are not 1024x1024.";
+        return false;
+    }
+    if (pixels_.size() != static_cast<size_t>(width_) * static_cast<size_t>(height_))
+    {
+        outError = "Atlas pixel buffer size is invalid.";
+        return false;
+    }
+    if (glyphs_.size() != 95)
+    {
+        outError = std::format("Expected 95 ASCII glyphs, found {}.", glyphs_.size());
+        return false;
+    }
+
+    for (uint32_t codepoint = 32; codepoint <= 126; ++codepoint)
+    {
+        const FontGlyph* glyph = FindGlyph(codepoint);
+        if (!glyph || glyph->uv.x < 0.0f || glyph->uv.y < 0.0f || glyph->uv.z > 1.0f || glyph->uv.w > 1.0f || glyph->uv.x > glyph->uv.z || glyph->uv.y > glyph->uv.w)
+        {
+            outError = std::format("Invalid glyph or UV coordinates for codepoint {}.", codepoint);
+            return false;
+        }
+    }
+
+    const FontGlyph* representative = FindGlyph('A');
+    if (!representative || representative->advanceX <= 0.0f || representative->width <= 0 || representative->height <= 0)
+    {
+        outError = "Representative glyph metrics are invalid.";
+        return false;
+    }
+    if (metrics_.ascent <= 0.0f || metrics_.descent <= 0.0f || metrics_.lineSpacing <= 0.0f)
+    {
+        outError = "Font line metrics are invalid.";
+        return false;
+    }
     return true;
 }
 
 void FontAtlas::ReleaseGpu()
 {
     texture_.Reset();
+    uploadDevice_ = nullptr;
     descriptor_ = {};
 }
 

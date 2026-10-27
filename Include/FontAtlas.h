@@ -43,6 +43,7 @@ public:
     bool Generate(const std::string& fontPath, float pixelSize = 32.0f);
     bool UploadGpu();
     void ReleaseGpu();
+    bool ValidateAscii(std::string& outError) const;
 
     const std::string& GetFontPath() const { return fontPath_; }
     const FontAtlasMetrics& GetMetrics() const { return metrics_; }
@@ -54,6 +55,7 @@ public:
 
     ID3D12Resource* GetTextureResource() const { return texture_.Get(); }
     const DescriptorAllocation& GetDescriptor() const { return descriptor_; }
+    bool IsGpuUploaded() const { return texture_ != nullptr && static_cast<bool>(descriptor_); }
 
 private:
     bool GenerateGlyphs(IDWriteFactory* factory, IDWriteFontFace* fontFace, float pixelSize);
@@ -66,5 +68,6 @@ private:
     std::unordered_map<uint32_t, FontGlyph> glyphs_;
 
     Microsoft::WRL::ComPtr<ID3D12Resource> texture_;
+    ID3D12Device* uploadDevice_ = nullptr;
     DescriptorAllocation descriptor_{};
 };
