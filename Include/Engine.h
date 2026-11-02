@@ -26,15 +26,19 @@ public:
 
     static State GetState();
     static void SetState(State s);
+    // Captures editor state, clones RuntimeWorld, and transitions between play states.
     static bool StartPlayMode();
     static bool TogglePauseMode();
+    // Restores the editor snapshot and clears runtime entities.
     static bool StopPlayMode();
 
     static void NewScene();
     static void SaveScene();
     static void LoadScene();
 
+    // Initializes the window and engine subsystems before entering Run.
     bool Initialize(HINSTANCE hInstance, int nCmdShow); // ✅ Initialize engine with instance and show command
+    // Runs the message/update/render/present loop until the window closes.
     void Run();                                         // ✅ Main game loop
     void Shutdown();                                    // ✅ Clean up resources
 

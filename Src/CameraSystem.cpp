@@ -17,6 +17,7 @@ namespace
     static Camera g_active;
     static CameraData g_activeData{};
 
+    // Rate-limits diagnostic logging without affecting camera state updates.
     static bool ShouldLog(std::chrono::milliseconds interval)
     {
         static auto last = std::chrono::steady_clock::now();
@@ -30,6 +31,7 @@ namespace
     }
 }
 
+// Initializes the legacy engine camera once with deterministic fallback view/projection values.
 void CameraSystem::InitializeOnce()
 {
     if (g_inited)
@@ -49,6 +51,7 @@ void CameraSystem::InitializeOnce()
     g_activeData = g_active.BuildDataLH();
 }
 
+// Rebuilds the active camera packet for the viewport; zero dimensions use a one-pixel fallback.
 void CameraSystem::Update(uint64_t frameIndex, float /*dt*/, uint32_t viewportW, uint32_t viewportH)
 {
     InitializeOnce();
@@ -73,6 +76,7 @@ void CameraSystem::Update(uint64_t frameIndex, float /*dt*/, uint32_t viewportW,
     }
 }
 
+// Returns the persistent active camera packet, initializing the system on first access.
 const CameraData& CameraSystem::GetActiveData()
 {
     InitializeOnce();

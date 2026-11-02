@@ -2,6 +2,7 @@
 
 namespace VaultNodeSystem
 {
+    // Finds a mutable authoring/runtime node binding by source scene instance ID.
     VaultGameplayState::NodeBinding* FindNodeBindingById(VaultGameplayState& state, uint32_t instanceId)
     {
         for (VaultGameplayState::NodeBinding& node : state.nodes)
@@ -12,6 +13,7 @@ namespace VaultNodeSystem
         return nullptr;
     }
 
+    // Finds a const node binding by source scene instance ID.
     const VaultGameplayState::NodeBinding* FindNodeBindingById(const VaultGameplayState& state, uint32_t instanceId)
     {
         for (const VaultGameplayState::NodeBinding& node : state.nodes)
@@ -22,6 +24,7 @@ namespace VaultNodeSystem
         return nullptr;
     }
 
+    // Returns the decaying node with the smallest remaining timer, or null.
     const VaultGameplayState::NodeBinding* FindMostUrgentDecayingNode(const VaultGameplayState& state)
     {
         const VaultGameplayState::NodeBinding* bestNode = nullptr;
@@ -35,6 +38,7 @@ namespace VaultNodeSystem
         return bestNode;
     }
 
+    // Resolves and caches the runtime entity for a node binding, then returns its component.
     VaultNodeComponent* FindRuntimeComponent(RuntimeWorld* runtimeWorld, VaultGameplayState::NodeBinding& nodeBinding)
     {
         if (!runtimeWorld)
@@ -48,6 +52,7 @@ namespace VaultNodeSystem
             : nullptr;
     }
 
+    // Copies runtime node type/state/timers into the gameplay binding.
     void SyncBindingFromRuntime(RuntimeWorld* runtimeWorld, VaultGameplayState::NodeBinding& nodeBinding)
     {
         VaultNodeComponent* runtimeNode = FindRuntimeComponent(runtimeWorld, nodeBinding);
@@ -63,6 +68,7 @@ namespace VaultNodeSystem
         nodeBinding.warningPlayed = runtimeNode->warningPlayed;
     }
 
+    // Copies gameplay node type/state/timers into the runtime component.
     void SyncBindingToRuntime(RuntimeWorld* runtimeWorld, VaultGameplayState::NodeBinding& nodeBinding)
     {
         VaultNodeComponent* runtimeNode = FindRuntimeComponent(runtimeWorld, nodeBinding);

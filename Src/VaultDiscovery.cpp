@@ -8,6 +8,7 @@
 
 namespace
 {
+    // Lowercases names and prefab paths for case-insensitive vault classification.
     static std::string ToLower(std::string value)
     {
         std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c)
@@ -17,6 +18,7 @@ namespace
         return value;
     }
 
+    // Resolves a source scene instance ID to the mutable authoring record.
     static SceneInstance* FindInstanceById(uint32_t instanceId)
     {
         if (instanceId == 0)
@@ -32,6 +34,7 @@ namespace
         return nullptr;
     }
 
+    // Resolves a source scene ID through the optional runtime world's mapping.
     static RuntimeEntityId FindRuntimeEntityForSceneInstanceId(const RuntimeWorld* runtimeWorld, uint32_t sceneInstanceId)
     {
         if (!runtimeWorld || sceneInstanceId == 0)
@@ -40,6 +43,7 @@ namespace
         return runtimeWorld->FindBySourceSceneInstanceId(sceneInstanceId);
     }
 
+    // Maps a runtime gameplay entity back to a non-camera source scene instance.
     static SceneInstance* FindSourceInstanceForRuntimeEntity(
         const RuntimeWorld& runtimeWorld,
         RuntimeEntityId entityId,
@@ -56,6 +60,7 @@ namespace
         return instance;
     }
 
+    // Identifies exit-like scene names using the supported exit/door/gate/barrier tokens.
     static bool IsVaultExitName(const std::string& value)
     {
         const std::string lowered = ToLower(value);
@@ -65,6 +70,7 @@ namespace
             lowered.find("barrier") != std::string::npos;
     }
 
+    // Infers node specialization from supported name tokens, defaulting to Normal.
     static VaultGameplayState::NodeType InferVaultNodeType(const std::string& value)
     {
         const std::string lowered = ToLower(value);
@@ -81,6 +87,7 @@ namespace
         return VaultGameplayState::NodeType::Normal;
     }
 
+    // Classifies an instance from explicit type, prefab path, primitive, and core-order fallback.
     static VaultType ClassifyVaultType(const SceneInstance& instance, bool coreAlreadyAssigned)
     {
         if (instance.vaultType != VaultType::None)
@@ -115,6 +122,7 @@ namespace
         }
     }
 
+    // Applies the shorter fragile-node decay duration otherwise using scene gameplay settings.
     static float GetNodeDecayDuration(VaultGameplayState::NodeType nodeType, const VaultGameplaySettings& settings)
     {
         return (nodeType == VaultGameplayState::NodeType::Fragile)
@@ -122,11 +130,13 @@ namespace
             : settings.nodeDecayDuration;
     }
 
+    // Returns the fixed slow-stabilize duration, or zero for other node types.
     static float GetNodeStabilizeDuration(VaultGameplayState::NodeType nodeType)
     {
         return (nodeType == VaultGameplayState::NodeType::SlowStabilize) ? 1.8f : 0.0f;
     }
 
+    // Appends an inactive node binding while preserving original material and runtime linkage.
     static void AddNodeBinding(
         VaultGameplayState& outState,
         const SceneInstance& instance,
@@ -147,6 +157,7 @@ namespace
             runtimeEntity });
     }
 
+    // Discovers vault objects from runtime component stores and source-scene mappings.
     static bool BuildFromRuntimeWorld(const VaultDiscoveryContext& context, VaultGameplayState& outState)
     {
         RuntimeWorld* runtimeWorld = context.runtimeWorld;
@@ -198,6 +209,7 @@ namespace
         return outState.core.instanceId != 0 || !outState.nodes.empty() || !outState.rings.empty() || outState.exit.instanceId != 0;
     }
 
+    // Discovers vault objects directly from active scene instances when runtime discovery is unavailable.
     static void BuildFromSceneFallback(const VaultDiscoveryContext& context, VaultGameplayState& outState)
     {
         for (const SceneInstance& instance : Scene::GetInstances())
@@ -253,6 +265,7 @@ namespace
     }
 }
 
+// Builds gameplay bindings from RuntimeWorld first, falling back to scene classification when needed.
 VaultDiscoveryResult BuildVaultGameplayBindings(
     const VaultDiscoveryContext& context,
     VaultGameplayState& outState)

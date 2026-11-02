@@ -8,6 +8,7 @@
 
 namespace VaultLordSystem
 {
+    // Per-frame presence and strongest-threat queries for runtime Vault Lords.
     struct PresenceUpdateResult
     {
         size_t updatedCount = 0;

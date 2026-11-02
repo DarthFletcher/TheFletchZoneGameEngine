@@ -6,6 +6,7 @@
 
 namespace VaultPresentation
 {
+    // Pure text/alpha helpers for tutorial, mission, scanner, and terminal presentation.
     bool IsTutorialScene(const std::string& sceneFilenameLower);
     const char* GetProgressionLabel(const std::string& sceneFilenameLower);
     const char* GetTutorialHeader(const std::string& sceneFilenameLower);

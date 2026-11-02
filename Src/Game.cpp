@@ -135,12 +135,14 @@ namespace
     static std::string GetCurrentSceneFilenameLower();
     static void EnsureVaultMaterials();
 
+    // Converts strongest Vault Lord threat into the bounded extra node-decay pressure.
     static float GetVaultLordNodeDecayMultiplier()
     {
         const float threat = std::clamp(g_VaultLordAudioPresence.strongestThreat, 0.0f, 1.0f);
         return 1.0f + threat * kVaultLordMaxNodeDecayPressure;
     }
 
+    // Identifies active/decaying corrupted nodes that add decay pressure.
     static bool IsCorruptedNodeApplyingPressure(const VaultGameplayState::NodeBinding& nodeBinding)
     {
         return nodeBinding.type == VaultGameplayState::NodeType::Corrupted &&
@@ -148,6 +150,7 @@ namespace
                 nodeBinding.state == VaultGameplayState::NodeState::Decaying);
     }
 
+    // Identifies active/decaying relay nodes that reduce decay pressure.
     static bool IsRelayNodeApplyingRelief(const VaultGameplayState::NodeBinding& nodeBinding)
     {
         return nodeBinding.type == VaultGameplayState::NodeType::Relay &&
@@ -155,6 +158,7 @@ namespace
                 nodeBinding.state == VaultGameplayState::NodeState::Decaying);
     }
 
+    // Re-clones the editor scene into RuntimeWorld after a scene transition/reset and logs component counts.
     static void RefreshRuntimeWorldFromCurrentScene(const char* reason)
     {
         if (!g_engineInstance)
@@ -181,11 +185,13 @@ namespace
             Logger::Log(LogLevel::Warning, std::format("RuntimeWorld refresh failed after {}.", reason), "[Game]");
         }
     }
+    // Returns the engine-owned runtime world when the engine singleton is available.
     static RuntimeWorld* GetRuntimeWorldForGameplay()
     {
         return g_engineInstance ? &g_engineInstance->GetRuntimeWorld() : nullptr;
     }
 
+    // Scales and clamps an RGB color for mood/material presentation.
     static DirectX::XMFLOAT3 ScaleColor(const DirectX::XMFLOAT3& color, float scale)
     {
         return {
@@ -195,6 +201,7 @@ namespace
         };
     }
 
+    // Multiplies two RGB colors component-wise with clamping.
     static DirectX::XMFLOAT3 MultiplyColor(const DirectX::XMFLOAT3& a, const DirectX::XMFLOAT3& b)
     {
         return {
@@ -204,6 +211,7 @@ namespace
         };
     }
 
+    // Interpolates two RGB colors using a clamped blend factor.
     static DirectX::XMFLOAT3 LerpColor(const DirectX::XMFLOAT3& a, const DirectX::XMFLOAT3& b, float t)
     {
         const float clampedT = std::clamp(t, 0.0f, 1.0f);
@@ -214,6 +222,7 @@ namespace
         };
     }
 
+    // Maps the current scene filename to calm, tension, or critical presentation mood.
     static VaultMoodType GetCurrentVaultMoodType()
     {
         const std::filesystem::path currentScenePath(UI::GetCurrentSceneAssetPath());
@@ -295,16 +304,19 @@ namespace
         return VaultCampaign::GetNextVaultScenePath(GetCurrentSceneFilenameLower());
     }
 
+    // Reports whether the currently loaded scene is the final campaign vault.
     static bool IsFinalVaultSceneCurrentScene()
     {
         return VaultCampaign::IsFinalVaultScene(GetCurrentSceneFilenameLower());
     }
 
+    // Reports whether the current campaign scene should auto-advance after escape.
     static bool ShouldAutoAdvanceToNextVault()
     {
         return VaultCampaign::ShouldAutoAdvanceToNextVault(GetCurrentSceneFilenameLower());
     }
 
+    // Returns the lowercased current scene filename used by campaign/presentation routing.
     static std::string GetCurrentSceneFilenameLower()
     {
         return VaultCampaign::GetSceneFilenameLower(UI::GetCurrentSceneAssetPath());
@@ -349,6 +361,7 @@ namespace
         return VaultPresentation::GetNextVaultActionLabel(GetCurrentSceneFilenameLower());
     }
 
+    // Returns the current scene's next-vault/restart button label.
     static const char* GetNextVaultButtonLabelForCurrentScene()
     {
         return VaultPresentation::GetNextVaultButtonLabel(IsFinalVaultSceneCurrentScene());
@@ -360,6 +373,7 @@ namespace
         return VaultPresentation::GetMissionObjectiveText(state);
     }
 
+    // Returns a scanner label reflecting node type and stabilizing/decaying state.
     static const char* GetScannerNodeLabel(const VaultGameplayState::NodeBinding& nodeBinding)
     {
         if (nodeBinding.state == VaultGameplayState::NodeState::Decaying)
@@ -397,6 +411,7 @@ namespace
         return targetId != 0 && targetId == g_VaultState.core.instanceId;
     }
 
+    // Activates a one-time contextual hint and starts its display timer.
     static void ShowVaultContextHint(VaultContextHintState::HintType hintType)
     {
         switch (hintType)
@@ -420,6 +435,7 @@ namespace
         g_VaultContextHint.timer = kVaultContextHintSeconds;
     }
 
+    // Applies scene mood lighting, sky, materials, audio tension, and threat pulse each frame.
     static void ApplyVaultMoodSettings(float deltaTime)
     {
         EnsureVaultMaterials();
@@ -501,6 +517,7 @@ namespace
         setMoodMaterial(g_VaultState.ringCompletedMaterial, { 0.38f, 0.94f, 1.00f }, 0.20f, 0.36f);
     }
 
+    // Converts strongest Lord presence into one-shot detection, tension, and threat-pulse audio.
     static void UpdateVaultLordAudioPresence(const VaultLordSystem::PresenceUpdateResult& presenceResult, float deltaTime)
     {
         const bool hasThreat = presenceResult.strongestThreatLevel > 0.0f &&
@@ -540,6 +557,7 @@ namespace
     static void ResetVaultRuntimeState(bool restoreSceneInstances);
 
 	// Triggers the vault completion sequence. This function sets the vault mission state to completed, resets the interaction target, plays the core stabilized audio event, checks if the exit was defined and plays the exit opened audio event if so, and logs a message indicating that the vault core has been stabilized and the exit is unlocked. This is called when the player successfully interacts with the core after activating all nodes, marking the main objective of the vault as complete and allowing the player to proceed to the exit.
+    // Transitions the mission to Completed, stabilizes the core, unlocks the exit, and emits audio/events.
     static void TriggerVaultCompletion()
     {
         g_VaultMission.state = VaultMissionState::Completed;
@@ -556,6 +574,7 @@ namespace
     }
 
 	// Triggers the vault escape sequence. This function checks if the vault mission is already in an escaped state, and if not, it sets the mission state to escaped, freezes player input, resets the interaction target, sets up the vault presentation state to show the escape banner and start the auto-advance timer for progression, plays the escape audio event, and logs a message indicating that the vault has been escaped. This is called when the player successfully reaches the exit after stabilizing the core and completing the vault objectives.
+    // Transitions the mission to Escaped, freezes play, starts presentation/auto-advance, and emits audio.
     static void TriggerVaultEscape()
     {
         if (g_VaultMission.state == VaultMissionState::Escaped)
@@ -582,6 +601,7 @@ namespace
     }
 
 	// Fails the vault mission. This function checks if the mission is already in a failed or escaped state, and if not, it sets the mission state to failed, freezes player input, resets the interaction target, starts the fail pulse timer for presentation effects, logs a message to the player about retrying, and plays the failure audio event. This is called when too many nodes have decayed or when other failure conditions are met during vault gameplay.
+    // Transitions an active mission to Failed, freezes play, starts the fail pulse, and emits failure audio.
     static void TriggerVaultFailure()
     {
         if (g_VaultMission.state == VaultMissionState::Failed ||
@@ -597,6 +617,7 @@ namespace
     }
 
 	// Resets the vault runtime state to the initial conditions of the current level. If restoreSceneInstances is true, it will also restore the original transform and material state of all scene instances that are part of the vault gameplay (nodes, rings, core, exit) based on the data captured when they were first initialized. This is used when restarting a vault run to ensure that all gameplay elements are reset to their starting state, while allowing for flexibility in whether the scene instances themselves are reloaded from a snapshot or just reset in place.
+    // Restores the captured level-start scene snapshot, rebuilds RuntimeWorld, and resets vault/player state.
     static bool ResetRun()
     {
         if (g_RuntimeLevelStartSnapshot.empty())
@@ -619,6 +640,7 @@ namespace
     }
 
 	// Advances to the next vault scene in the progression. This function checks for the next scene path based on the current scene, and if it exists, it loads that scene. It then resets the vault runtime state without restoring scene instances (since it's a new scene), resets the player controller, sets the runtime was playing flag to true, unfreezes the player, captures a new snapshot of the level start state, and sets up the vault presentation state to show the start banner. It returns true if the next vault scene was successfully loaded and initialized, or false if there is no next scene or if loading failed.
+    // Loads the campaign's next scene, rebuilds runtime state, and captures its new start snapshot.
     static bool AdvanceToNextVault()
     {
         const char* nextScenePath = GetNextVaultScenePath();
@@ -640,6 +662,7 @@ namespace
     }
 
 	// Finds a scene instance by its unique instance ID. This is used to validate and retrieve the player character instance based on the ID stored in the player controller, as well as to look up instances when activating nodes, stabilizing the core, or checking for proximity to the exit. The function iterates through all instances in the scene and returns a pointer to the matching instance if found, or nullptr if no instance with the given ID exists.
+    // Resolves a nonzero source instance ID to mutable scene data.
     static SceneInstance* FindInstanceById(uint32_t instanceId)
     {
         if (instanceId == 0)
@@ -655,6 +678,7 @@ namespace
         return nullptr;
     }
 
+    // Maps a runtime entity through its source scene ID for gameplay camera/player access.
     static SceneInstance* FindSceneInstanceForRuntimeEntity(const RuntimeWorld& runtimeWorld, RuntimeEntityId entityId)
     {
         const RuntimeEntity* entity = runtimeWorld.GetEntity(entityId);
@@ -664,6 +688,7 @@ namespace
         return FindInstanceById(entity->sourceSceneInstanceId);
     }
 
+    // Resolves a source scene ID through the engine-owned RuntimeWorld.
     static RuntimeEntityId FindRuntimeEntityForSceneInstanceId(uint32_t sceneInstanceId)
     {
         if (!g_engineInstance || sceneInstanceId == 0)
@@ -673,6 +698,7 @@ namespace
     }
 
 	// Attempts to acquire a scene instance to be used as the player character for vault gameplay. The function first checks if the currently assigned instance ID in the player controller is valid and corresponds to an existing instance with a disabled camera. If not, it checks the currently selected instance in the scene for the same criteria. If neither of those are suitable, it iterates through all instances in the scene to find one with a disabled camera, prioritizing those with names that suggest they are intended for player use (e.g., containing "vaultrunner" or "player"). If a suitable instance is found, its ID is assigned to the player controller and returned. If no valid instance is found, the player controller's instance ID is reset to 0 and nullptr is returned. This function ensures that the vault gameplay has a valid player instance to work with, while also allowing for flexibility in how scenes are set up.
+    // Selects a non-camera player source instance, preferring the runtime player then selection/name matches.
     static SceneInstance* AcquirePlayerInstance()
     {
         if (SceneInstance* existing = FindInstanceById(g_PlayerController.instanceId))
@@ -755,6 +781,7 @@ namespace
         return nullptr;
     }
 
+    // Selects the runtime main camera when available, otherwise the editor scene's main camera.
     static SceneInstance* AcquireMainCameraInstance()
     {
         if (g_engineInstance)
@@ -898,6 +925,7 @@ namespace
     }
 
 	// Validates that all instance bindings in the vault gameplay state still reference existing scene instances. This is important to ensure that the vault logic doesn't operate on deleted or missing objects, which could lead to errors or crashes.
+    // Verifies that every discovered node/ring/core/exit binding still resolves to scene data.
     static bool AreVaultBindingsValid()
     {
         if (!g_VaultState.initialized)
@@ -920,6 +948,7 @@ namespace
     }
 
 	// Ensures that all necessary materials for vault presentation exist and stores their indices in the vault state for quick access during gameplay.
+    // Creates/refreshes the material indices used for vault state visualization.
     static void EnsureVaultMaterials()
     {
         g_VaultState.nodeInactiveMaterial = GetOrCreateVaultMaterialIndex("VaultNode_Inactive", { 0.16f, 0.18f, 0.24f }, 0.0f, 0.98f);
@@ -938,6 +967,7 @@ namespace
     }
 
 	// Discovers and initializes all vault-related scene instances, classifying them into nodes, rings, core, and exit based on their properties and names. It captures their original material indices and transforms for later use in resetting the vault state. This function is called at the start of a vault run to set up the gameplay state based on the current scene configuration.
+    // Discovers vault bindings, initializes mission state, and synchronizes them to RuntimeWorld.
     static void DiscoverVaultObjects(uint32_t playerInstanceId)
     {
         EnsureVaultMaterials();
@@ -991,6 +1021,7 @@ namespace
     }
 
 	// Updates the state of the vault scanner based on the player's position and the current vault mission state. The scanner targets different objects (nodes, core, exit) depending on the mission progress, and calculates the distance, angle, and signal strength for the targeted object to provide directional feedback to the player. This function is called every frame to ensure that the scanner information is up-to-date as the player moves through the vault environment.
+    // Selects the highest-priority objective/threat permitted by scanner mode and computes direction/range strength.
     static void UpdateVaultScannerState(const SceneInstance& playerInstance, const SceneInstance& cameraInstance)
     {
         g_VaultScanner = {};
@@ -1128,6 +1159,7 @@ namespace
     }
 
 	// Updates the visual state of the vault nodes, rings, core, and exit based on the current gameplay state and mission progress. This includes handling node decay timers, changing materials to reflect active/decaying/inactive states, spinning rings based on progress, unlocking the core when all nodes are active, and opening the exit when the mission is completed. This function is called every frame to ensure that the visual feedback in the scene accurately represents the current state of the vault gameplay.
+    // Advances node decay/warnings and updates node, ring, core, and exit visuals and runtime components.
     static void UpdateVaultVisualState(float deltaTime)
     {
         int activeNodeCount = 0;
@@ -1290,6 +1322,7 @@ namespace
         }
     }
 
+    // Advances slow-node stabilization only while the player remains inside interaction range.
     static void UpdateVaultNodeVarietyState(const DirectX::XMFLOAT3& playerPosition, float deltaTime)
     {
         if (g_VaultMission.state != VaultMissionState::ActivatingNodes)
@@ -1477,6 +1510,8 @@ void Game::Update(float deltaTime) {
         return;
     }
 
+    // Runtime camera input is separate from editor SceneCamera input: RMB mouse deltas and,
+    // when enabled, XInput right-stick deltas update yaw/pitch, with pitch clamped to +/-85 degrees.
     ImGuiIO& io = ImGui::GetIO();
     const EditorState& editor = g_engineInstance->GetEditorState();
     const bool gameplayGamepadEnabled = editor.enableGamepadCamera && gamepadConnected;
@@ -1587,6 +1622,8 @@ void Game::Update(float deltaTime) {
     }
 
     const DirectX::XMFLOAT3 updatedPlayerPosition = playerRuntimeTransform ? playerRuntimeTransform->position : playerInstance->position;
+    // First Person places the runtime camera at player height and uses the fixed -10 degree
+    // first-person pitch convention until the player changes it through look input.
     DirectX::XMFLOAT3 cameraPosition{
         updatedPlayerPosition.x,
         updatedPlayerPosition.y + g_PlayerController.firstPersonHeight,
@@ -1597,6 +1634,9 @@ void Game::Update(float deltaTime) {
         g_PlayerController.yaw,
         0.0f
     };
+    // Third Person follows behind the player at its configured distance/height and computes
+    // a negative look-at pitch. Tactical uses its higher/farther position and downward view.
+    // Both modes use exponential position/rotation smoothing; yaw interpolation wraps at +/-pi.
     if (g_CameraMode == CameraMode::ThirdPerson || g_CameraMode == CameraMode::Tactical)
     {
         const bool tacticalCamera = g_CameraMode == CameraMode::Tactical;
@@ -1746,6 +1786,8 @@ void Game::Update(float deltaTime) {
             ShowVaultContextHint(VaultContextHintState::HintType::FragileNode);
     }
 
+    // E or gamepad A activates the selected node, begins slow stabilization, or stabilizes
+    // the unlocked core; the interaction target is proximity- and mission-state filtered.
     const bool interactPressed = ImGui::IsKeyPressed(ImGuiKey_E, false) || input.IsKeyJustPressed('E') || (gameplayGamepadEnabled && input.IsGamepadButtonJustPressed(0, XINPUT_GAMEPAD_A));
     if (bestTargetId != 0 && interactPressed)
     {
@@ -1959,6 +2001,7 @@ const char* Game::GetVaultProgressionLabel() const
     return GetVaultProgressionLabelForCurrentScene();
 }
 
+// Returns the enabled current-scene campaign button label, or null when advancement is unavailable.
 const char* Game::GetNextVaultButtonLabel() const
 {
     if (!CanAdvanceToNextVault())
@@ -1966,6 +2009,7 @@ const char* Game::GetNextVaultButtonLabel() const
     return GetNextVaultButtonLabelForCurrentScene();
 }
 
+// Returns the current vault mood tint through RGB output parameters.
 void Game::GetVaultMoodAccentColor(float& r, float& g, float& b) const
 {
     const VaultMoodSettings mood = GetVaultMoodSettings(GetCurrentVaultMoodType());
@@ -1974,6 +2018,7 @@ void Game::GetVaultMoodAccentColor(float& r, float& g, float& b) const
     b = mood.colorTint.z;
 }
 
+// Returns the current vault mood light color through RGB output parameters.
 void Game::GetVaultMoodSecondaryColor(float& r, float& g, float& b) const
 {
     const VaultMoodSettings mood = GetVaultMoodSettings(GetCurrentVaultMoodType());
@@ -2006,21 +2051,25 @@ const char* Game::GetVaultTutorialHintSecondary() const
     return GetTutorialHintSecondaryText();
 }
 
+// Reports whether a contextual hint is active and its timer has not expired.
 bool Game::HasVaultContextHint() const
 {
     return g_VaultContextHint.activeHint != VaultContextHintState::HintType::None && g_VaultContextHint.timer > 0.0f;
 }
 
+// Returns the active contextual hint title, or null for no hint.
 const char* Game::GetVaultContextHintTitle() const
 {
     return VaultPresentation::GetContextHintTitle(g_VaultContextHint.activeHint);
 }
 
+// Returns the active contextual hint body text, or null for no hint.
 const char* Game::GetVaultContextHintText() const
 {
     return VaultPresentation::GetContextHintText(g_VaultContextHint.activeHint);
 }
 
+// Returns the clamped remaining alpha for the active contextual hint.
 float Game::GetVaultContextHintAlpha() const
 {
     if (!HasVaultContextHint())
@@ -2058,11 +2107,13 @@ float Game::GetVaultScannerDirectionAngleRadians() const
     return g_VaultScanner.relativeAngleRadians;
 }
 
+// Returns the active scanner filter mode.
 VaultScannerMode Game::GetVaultScannerMode() const
 {
     return g_VaultScannerMode;
 }
 
+// Stores a supported scanner filter, defaulting invalid values to Objectives.
 void Game::SetVaultScannerMode(VaultScannerMode mode)
 {
     switch (mode)
@@ -2078,21 +2129,25 @@ void Game::SetVaultScannerMode(VaultScannerMode mode)
     }
 }
 
+// Reports whether the threat scanner has a current Vault Lord signal.
 bool Game::HasVaultThreatSignal() const
 {
     return g_VaultThreatScanner.hasSignal;
 }
 
+// Returns the strongest current threat signal strength.
 float Game::GetVaultThreatSignalStrength() const
 {
     return g_VaultThreatScanner.strength;
 }
 
+// Returns the active runtime gameplay camera mode, distinct from editor SceneCamera.
 CameraMode Game::GetCameraMode() const
 {
     return g_CameraMode;
 }
 
+// Switches runtime camera mode and resets follow smoothing; Tactical-to-FirstPerson restores first-person pitch.
 void Game::SetCameraMode(CameraMode mode)
 {
     const CameraMode previousMode = g_CameraMode;
@@ -2119,6 +2174,7 @@ void Game::SetCameraMode(CameraMode mode)
     }
 }
 
+// Returns the display label for the active runtime camera mode.
 const char* Game::GetCameraModeLabel() const
 {
     switch (g_CameraMode)

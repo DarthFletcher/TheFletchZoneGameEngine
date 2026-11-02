@@ -5,6 +5,7 @@
 
 namespace VaultMissionSystem
 {
+    // Mission predicates and state-transition helpers used by Game.
     bool IsTerminalState(VaultMissionState state);
     bool IsCompletedOrEscaped(VaultMissionState state);
     bool CanRestartRun(const VaultMission& mission, bool hasLevelStartSnapshot);

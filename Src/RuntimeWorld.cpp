@@ -6,6 +6,7 @@
 #include <cctype>
 #include <utility>
 
+// Destroys all runtime entities, component stores, source mappings, and resets ID allocation.
 void RuntimeWorld::Clear()
 {
     nextEntityId = 1;
@@ -24,6 +25,7 @@ void RuntimeWorld::Clear()
     vaultLords.clear();
 }
 
+// Rebuilds the runtime world from active scene instances, creates component records, and restores parent links.
 bool RuntimeWorld::CloneFromScene()
 {
     Clear();
@@ -84,6 +86,7 @@ bool RuntimeWorld::CloneFromScene()
     return true;
 }
 
+// Allocates a monotonic runtime ID and optionally maps it back to an authoring scene instance.
 RuntimeEntityId RuntimeWorld::CreateEntity(const std::string& name, uint32_t sourceSceneInstanceId)
 {
     const RuntimeEntityId entityId = AllocateEntityId();
@@ -102,6 +105,7 @@ RuntimeEntityId RuntimeWorld::CreateEntity(const std::string& name, uint32_t sou
     return entityId;
 }
 
+// Removes an entity and every component, detaching surviving children and repairing the packed index map.
 bool RuntimeWorld::DestroyEntity(RuntimeEntityId entityId)
 {
     const auto indexIt = entityIndexById.find(entityId);
@@ -138,16 +142,19 @@ bool RuntimeWorld::DestroyEntity(RuntimeEntityId entityId)
     return true;
 }
 
+// Tests whether an ID currently exists in the runtime entity index.
 bool RuntimeWorld::IsAlive(RuntimeEntityId entityId) const
 {
     return entityIndexById.find(entityId) != entityIndexById.end();
 }
 
+// Returns the number of runtime entities currently owned by this world.
 size_t RuntimeWorld::GetEntityCount() const
 {
     return entities.size();
 }
 
+// Counts entities and each component store for diagnostics and play-mode logging.
 RuntimeWorldStats RuntimeWorld::GetStats() const
 {
     RuntimeWorldStats stats{};
@@ -165,11 +172,13 @@ RuntimeWorldStats RuntimeWorld::GetStats() const
     return stats;
 }
 
+// Returns a read-only view of the packed runtime entity records.
 const std::vector<RuntimeEntity>& RuntimeWorld::GetEntities() const
 {
     return entities;
 }
 
+// Returns a mutable entity record or null when the ID is not alive.
 RuntimeEntity* RuntimeWorld::GetEntity(RuntimeEntityId entityId)
 {
     const auto it = entityIndexById.find(entityId);
@@ -178,6 +187,7 @@ RuntimeEntity* RuntimeWorld::GetEntity(RuntimeEntityId entityId)
     return &entities[it->second];
 }
 
+// Returns a const entity record or null when the ID is not alive.
 const RuntimeEntity* RuntimeWorld::GetEntity(RuntimeEntityId entityId) const
 {
     const auto it = entityIndexById.find(entityId);
@@ -186,12 +196,14 @@ const RuntimeEntity* RuntimeWorld::GetEntity(RuntimeEntityId entityId) const
     return &entities[it->second];
 }
 
+// Resolves an authoring scene ID to its non-owning runtime entity ID.
 RuntimeEntityId RuntimeWorld::FindBySourceSceneInstanceId(uint32_t sceneInstanceId) const
 {
     const auto it = sourceSceneInstanceToRuntime.find(sceneInstanceId);
     return it != sourceSceneInstanceToRuntime.end() ? it->second : kInvalidRuntimeEntityId;
 }
 
+// Returns the first enabled runtime camera marked as main, or the invalid ID.
 RuntimeEntityId RuntimeWorld::FindMainCameraEntity() const
 {
     for (const auto& [entityId, camera] : cameras)
@@ -202,11 +214,13 @@ RuntimeEntityId RuntimeWorld::FindMainCameraEntity() const
     return kInvalidRuntimeEntityId;
 }
 
+// Returns an arbitrary first player-controller entity from the component store.
 RuntimeEntityId RuntimeWorld::FindFirstPlayerControllerEntity() const
 {
     return playerControllers.empty() ? kInvalidRuntimeEntityId : playerControllers.begin()->first;
 }
 
+// Copies a runtime transform back to its source SceneInstance without altering runtime ownership.
 bool RuntimeWorld::SyncTransformToScene(RuntimeEntityId entityId) const
 {
     const RuntimeEntity* entity = GetEntity(entityId);
@@ -232,6 +246,7 @@ bool RuntimeWorld::SyncTransformToScene(RuntimeEntityId entityId) const
     return false;
 }
 
+// Copies every runtime transform with a valid source instance back to editor scene data.
 size_t RuntimeWorld::SyncAllTransformsToScene() const
 {
     size_t syncedCount = 0;
@@ -244,236 +259,279 @@ size_t RuntimeWorld::SyncAllTransformsToScene() const
     return syncedCount;
 }
 
+// Replaces or inserts an entity transform and returns the world-owned component.
 RuntimeTransformComponent& RuntimeWorld::AddTransform(RuntimeEntityId entityId, const RuntimeTransformComponent& component)
 {
     return transforms[entityId] = component;
 }
 
+// Replaces or inserts an entity camera and returns the world-owned component.
 RuntimeCameraComponent& RuntimeWorld::AddCamera(RuntimeEntityId entityId, const RuntimeCameraComponent& component)
 {
     return cameras[entityId] = component;
 }
 
+// Replaces or inserts an entity mesh-renderer component.
 RuntimeMeshRendererComponent& RuntimeWorld::AddMeshRenderer(RuntimeEntityId entityId, const RuntimeMeshRendererComponent& component)
 {
     return meshRenderers[entityId] = component;
 }
 
+// Replaces or inserts an entity player-controller component.
 PlayerControllerComponent& RuntimeWorld::AddPlayerController(RuntimeEntityId entityId, const PlayerControllerComponent& component)
 {
     return playerControllers[entityId] = component;
 }
 
+// Replaces or inserts an entity trigger-volume component.
 TriggerVolumeComponent& RuntimeWorld::AddTriggerVolume(RuntimeEntityId entityId, const TriggerVolumeComponent& component)
 {
     return triggerVolumes[entityId] = component;
 }
 
+// Replaces or inserts an entity vault-node component.
 VaultNodeComponent& RuntimeWorld::AddVaultNode(RuntimeEntityId entityId, const VaultNodeComponent& component)
 {
     return vaultNodes[entityId] = component;
 }
 
+// Replaces or inserts an entity vault-core component.
 VaultCoreComponent& RuntimeWorld::AddVaultCore(RuntimeEntityId entityId, const VaultCoreComponent& component)
 {
     return vaultCores[entityId] = component;
 }
 
+// Replaces or inserts an entity vault-ring component.
 VaultRingComponent& RuntimeWorld::AddVaultRing(RuntimeEntityId entityId, const VaultRingComponent& component)
 {
     return vaultRings[entityId] = component;
 }
 
+// Replaces or inserts an entity vault-exit component.
 VaultExitComponent& RuntimeWorld::AddVaultExit(RuntimeEntityId entityId, const VaultExitComponent& component)
 {
     return vaultExits[entityId] = component;
 }
 
+// Replaces or inserts an entity Vault Lord component.
 VaultLordComponent& RuntimeWorld::AddVaultLord(RuntimeEntityId entityId, const VaultLordComponent& component)
 {
     return vaultLords[entityId] = component;
 }
 
+// Returns a mutable transform pointer owned by the runtime world, or null.
 RuntimeTransformComponent* RuntimeWorld::GetTransform(RuntimeEntityId entityId)
 {
     const auto it = transforms.find(entityId);
     return it != transforms.end() ? &it->second : nullptr;
 }
 
+// Returns a const transform pointer owned by the runtime world, or null.
 const RuntimeTransformComponent* RuntimeWorld::GetTransform(RuntimeEntityId entityId) const
 {
     const auto it = transforms.find(entityId);
     return it != transforms.end() ? &it->second : nullptr;
 }
 
+// Returns a mutable camera component pointer, or null when absent.
 RuntimeCameraComponent* RuntimeWorld::GetCamera(RuntimeEntityId entityId)
 {
     const auto it = cameras.find(entityId);
     return it != cameras.end() ? &it->second : nullptr;
 }
 
+// Returns a const camera component pointer, or null when absent.
 const RuntimeCameraComponent* RuntimeWorld::GetCamera(RuntimeEntityId entityId) const
 {
     const auto it = cameras.find(entityId);
     return it != cameras.end() ? &it->second : nullptr;
 }
 
+// Returns a mutable mesh-renderer component pointer, or null when absent.
 RuntimeMeshRendererComponent* RuntimeWorld::GetMeshRenderer(RuntimeEntityId entityId)
 {
     const auto it = meshRenderers.find(entityId);
     return it != meshRenderers.end() ? &it->second : nullptr;
 }
 
+// Returns a const mesh-renderer component pointer, or null when absent.
 const RuntimeMeshRendererComponent* RuntimeWorld::GetMeshRenderer(RuntimeEntityId entityId) const
 {
     const auto it = meshRenderers.find(entityId);
     return it != meshRenderers.end() ? &it->second : nullptr;
 }
 
+// Returns a mutable player-controller component pointer, or null when absent.
 PlayerControllerComponent* RuntimeWorld::GetPlayerController(RuntimeEntityId entityId)
 {
     const auto it = playerControllers.find(entityId);
     return it != playerControllers.end() ? &it->second : nullptr;
 }
 
+// Returns a const player-controller component pointer, or null when absent.
 const PlayerControllerComponent* RuntimeWorld::GetPlayerController(RuntimeEntityId entityId) const
 {
     const auto it = playerControllers.find(entityId);
     return it != playerControllers.end() ? &it->second : nullptr;
 }
 
+// Returns a mutable trigger-volume component pointer, or null when absent.
 TriggerVolumeComponent* RuntimeWorld::GetTriggerVolume(RuntimeEntityId entityId)
 {
     const auto it = triggerVolumes.find(entityId);
     return it != triggerVolumes.end() ? &it->second : nullptr;
 }
 
+// Returns a const trigger-volume component pointer, or null when absent.
 const TriggerVolumeComponent* RuntimeWorld::GetTriggerVolume(RuntimeEntityId entityId) const
 {
     const auto it = triggerVolumes.find(entityId);
     return it != triggerVolumes.end() ? &it->second : nullptr;
 }
 
+// Returns a mutable vault-node component pointer, or null when absent.
 VaultNodeComponent* RuntimeWorld::GetVaultNode(RuntimeEntityId entityId)
 {
     const auto it = vaultNodes.find(entityId);
     return it != vaultNodes.end() ? &it->second : nullptr;
 }
 
+// Returns a const vault-node component pointer, or null when absent.
 const VaultNodeComponent* RuntimeWorld::GetVaultNode(RuntimeEntityId entityId) const
 {
     const auto it = vaultNodes.find(entityId);
     return it != vaultNodes.end() ? &it->second : nullptr;
 }
 
+// Returns a mutable vault-core component pointer, or null when absent.
 VaultCoreComponent* RuntimeWorld::GetVaultCore(RuntimeEntityId entityId)
 {
     const auto it = vaultCores.find(entityId);
     return it != vaultCores.end() ? &it->second : nullptr;
 }
 
+// Returns a const vault-core component pointer, or null when absent.
 const VaultCoreComponent* RuntimeWorld::GetVaultCore(RuntimeEntityId entityId) const
 {
     const auto it = vaultCores.find(entityId);
     return it != vaultCores.end() ? &it->second : nullptr;
 }
 
+// Returns a mutable vault-ring component pointer, or null when absent.
 VaultRingComponent* RuntimeWorld::GetVaultRing(RuntimeEntityId entityId)
 {
     const auto it = vaultRings.find(entityId);
     return it != vaultRings.end() ? &it->second : nullptr;
 }
 
+// Returns a const vault-ring component pointer, or null when absent.
 const VaultRingComponent* RuntimeWorld::GetVaultRing(RuntimeEntityId entityId) const
 {
     const auto it = vaultRings.find(entityId);
     return it != vaultRings.end() ? &it->second : nullptr;
 }
 
+// Returns a mutable vault-exit component pointer, or null when absent.
 VaultExitComponent* RuntimeWorld::GetVaultExit(RuntimeEntityId entityId)
 {
     const auto it = vaultExits.find(entityId);
     return it != vaultExits.end() ? &it->second : nullptr;
 }
 
+// Returns a const vault-exit component pointer, or null when absent.
 const VaultExitComponent* RuntimeWorld::GetVaultExit(RuntimeEntityId entityId) const
 {
     const auto it = vaultExits.find(entityId);
     return it != vaultExits.end() ? &it->second : nullptr;
 }
 
+// Returns a mutable Vault Lord component pointer, or null when absent.
 VaultLordComponent* RuntimeWorld::GetVaultLord(RuntimeEntityId entityId)
 {
     const auto it = vaultLords.find(entityId);
     return it != vaultLords.end() ? &it->second : nullptr;
 }
 
+// Returns a const Vault Lord component pointer, or null when absent.
 const VaultLordComponent* RuntimeWorld::GetVaultLord(RuntimeEntityId entityId) const
 {
     const auto it = vaultLords.find(entityId);
     return it != vaultLords.end() ? &it->second : nullptr;
 }
 
+// Returns a read-only view of all runtime transforms keyed by entity ID.
 const std::unordered_map<RuntimeEntityId, RuntimeTransformComponent>& RuntimeWorld::GetTransforms() const
 {
     return transforms;
 }
 
+// Returns a read-only view of all runtime cameras keyed by entity ID.
 const std::unordered_map<RuntimeEntityId, RuntimeCameraComponent>& RuntimeWorld::GetCameras() const
 {
     return cameras;
 }
 
+// Returns a read-only view of all runtime mesh renderers keyed by entity ID.
 const std::unordered_map<RuntimeEntityId, RuntimeMeshRendererComponent>& RuntimeWorld::GetMeshRenderers() const
 {
     return meshRenderers;
 }
 
+// Returns a read-only view of all player-controller components.
 const std::unordered_map<RuntimeEntityId, PlayerControllerComponent>& RuntimeWorld::GetPlayerControllers() const
 {
     return playerControllers;
 }
 
+// Returns a read-only view of all trigger-volume components.
 const std::unordered_map<RuntimeEntityId, TriggerVolumeComponent>& RuntimeWorld::GetTriggerVolumes() const
 {
     return triggerVolumes;
 }
 
+// Returns a read-only view of all vault-node components.
 const std::unordered_map<RuntimeEntityId, VaultNodeComponent>& RuntimeWorld::GetVaultNodes() const
 {
     return vaultNodes;
 }
 
+// Returns a read-only view of all vault-core components.
 const std::unordered_map<RuntimeEntityId, VaultCoreComponent>& RuntimeWorld::GetVaultCores() const
 {
     return vaultCores;
 }
 
+// Returns a read-only view of all vault-ring components.
 const std::unordered_map<RuntimeEntityId, VaultRingComponent>& RuntimeWorld::GetVaultRings() const
 {
     return vaultRings;
 }
 
+// Returns a read-only view of all vault-exit components.
 const std::unordered_map<RuntimeEntityId, VaultExitComponent>& RuntimeWorld::GetVaultExits() const
 {
     return vaultExits;
 }
 
+// Returns mutable access to Vault Lord components for per-frame presence updates.
 std::unordered_map<RuntimeEntityId, VaultLordComponent>& RuntimeWorld::GetVaultLords()
 {
     return vaultLords;
 }
 
+// Returns a read-only view of Vault Lord components.
 const std::unordered_map<RuntimeEntityId, VaultLordComponent>& RuntimeWorld::GetVaultLords() const
 {
     return vaultLords;
 }
 
+// Returns the next runtime ID; IDs are monotonic until Clear resets the world.
 RuntimeEntityId RuntimeWorld::AllocateEntityId()
 {
     return nextEntityId++;
 }
 
+// Erases every component-store entry belonging to an entity.
 void RuntimeWorld::RemoveComponents(RuntimeEntityId entityId)
 {
     transforms.erase(entityId);
@@ -488,6 +546,7 @@ void RuntimeWorld::RemoveComponents(RuntimeEntityId entityId)
     vaultLords.erase(entityId);
 }
 
+// Classifies scene naming, prefab, and explicit VaultType data into runtime gameplay components.
 void RuntimeWorld::AddGameplayComponentsFromSceneInstance(RuntimeEntityId entityId, const SceneInstance& sceneInstance, bool& coreAssigned)
 {
     auto toLower = [](std::string value)

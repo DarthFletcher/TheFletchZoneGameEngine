@@ -5,6 +5,7 @@
 
 class Input {
 public:
+    // Samples keyboard, mouse, XInput, rumble, and touch state for the engine frame.
     Input();
 
     bool Initialize(HWND hWnd);

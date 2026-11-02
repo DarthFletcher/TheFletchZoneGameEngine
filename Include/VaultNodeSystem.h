@@ -7,6 +7,7 @@
 
 namespace VaultNodeSystem
 {
+    // Node binding lookup and bidirectional RuntimeWorld synchronization helpers.
     VaultGameplayState::NodeBinding* FindNodeBindingById(VaultGameplayState& state, uint32_t instanceId);
     const VaultGameplayState::NodeBinding* FindNodeBindingById(const VaultGameplayState& state, uint32_t instanceId);
     const VaultGameplayState::NodeBinding* FindMostUrgentDecayingNode(const VaultGameplayState& state);

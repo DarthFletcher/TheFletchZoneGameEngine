@@ -19,6 +19,7 @@ struct VaultDiscoveryResult
     bool discoveredFromRuntimeWorld = false;
 };
 
+// Discovers core, node, ring, and exit bindings from runtime data or scene fallback classification.
 VaultDiscoveryResult BuildVaultGameplayBindings(
     const VaultDiscoveryContext& context,
     VaultGameplayState& outState);

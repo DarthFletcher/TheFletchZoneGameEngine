@@ -4,11 +4,13 @@
 
 namespace VaultPresentation
 {
+    // Identifies the introductory scenes that use tutorial presentation text.
     bool IsTutorialScene(const std::string& sceneFilenameLower)
     {
         return sceneFilenameLower == "vault_intro.scene" || sceneFilenameLower == "main.scene";
     }
 
+    // Returns the authored Vault 1/3, 2/3, or 3/3 label for a known scene.
     const char* GetProgressionLabel(const std::string& sceneFilenameLower)
     {
         if (sceneFilenameLower == "vault_intro.scene" || sceneFilenameLower == "main.scene")
@@ -20,11 +22,13 @@ namespace VaultPresentation
         return nullptr;
     }
 
+    // Returns the tutorial header only for tutorial scenes.
     const char* GetTutorialHeader(const std::string& sceneFilenameLower)
     {
         return IsTutorialScene(sceneFilenameLower) ? "Tutorial" : nullptr;
     }
 
+    // Selects primary tutorial guidance from scene, mission state, and urgent decay status.
     const char* GetTutorialHintPrimary(const std::string& sceneFilenameLower, const VaultMission& mission, bool hasUrgentDecayingNode)
     {
         if (!IsTutorialScene(sceneFilenameLower))
@@ -52,6 +56,7 @@ namespace VaultPresentation
         }
     }
 
+    // Selects secondary tutorial controls/progression guidance for the mission state.
     const char* GetTutorialHintSecondary(const std::string& sceneFilenameLower, VaultMissionState missionState)
     {
         if (!IsTutorialScene(sceneFilenameLower))
@@ -75,6 +80,7 @@ namespace VaultPresentation
         }
     }
 
+    // Returns the keyboard/controller action label for campaign progression or restart.
     const char* GetNextVaultActionLabel(const std::string& sceneFilenameLower)
     {
         if (sceneFilenameLower == "vault_intro.scene" || sceneFilenameLower == "main.scene")
@@ -86,11 +92,13 @@ namespace VaultPresentation
         return nullptr;
     }
 
+    // Chooses Next Vault versus Restart Campaign for the UI button.
     const char* GetNextVaultButtonLabel(bool isFinalVaultScene)
     {
         return isFinalVaultScene ? "Restart Campaign" : "Next Vault";
     }
 
+    // Maps mission state to the current objective/end-state text.
     const char* GetMissionObjectiveText(VaultMissionState state)
     {
         switch (state)
@@ -105,6 +113,7 @@ namespace VaultPresentation
         }
     }
 
+    // Returns the short title for a one-time node-context hint.
     const char* GetContextHintTitle(VaultContextHintState::HintType hintType)
     {
         switch (hintType)
@@ -116,6 +125,7 @@ namespace VaultPresentation
         }
     }
 
+    // Returns explanatory text for a one-time node-context hint.
     const char* GetContextHintText(VaultContextHintState::HintType hintType)
     {
         switch (hintType)
@@ -130,6 +140,7 @@ namespace VaultPresentation
         }
     }
 
+    // Returns the terminal overlay title for escape/failure, including final-campaign wording.
     const char* GetEndOverlayTitle(VaultMissionState state, bool isFinalVaultScene)
     {
         switch (state)
@@ -140,6 +151,7 @@ namespace VaultPresentation
         }
     }
 
+    // Returns the terminal overlay subtitle for escape/failure, or null while active.
     const char* GetEndOverlaySubtitle(VaultMissionState state, bool isFinalVaultScene)
     {
         switch (state)
@@ -153,6 +165,7 @@ namespace VaultPresentation
         }
     }
 
+    // Maps a start/escape banner type to its display text.
     const char* GetPresentationBannerText(VaultPresentationState::BannerType bannerType)
     {
         switch (bannerType)
@@ -164,6 +177,7 @@ namespace VaultPresentation
         }
     }
 
+    // Converts the active banner timer into a clamped alpha using its type-specific duration.
     float GetPresentationBannerAlpha(const VaultPresentationState& presentation, float startDurationSeconds, float escapeDurationSeconds)
     {
         if (presentation.bannerTimer <= 0.0f || presentation.bannerType == VaultPresentationState::BannerType::None)
@@ -175,6 +189,7 @@ namespace VaultPresentation
         return std::clamp(presentation.bannerTimer / duration, 0.0f, 1.0f);
     }
 
+    // Converts a fail-pulse timer into a clamped display alpha.
     float GetFailPulseAlpha(float failPulseTimer, float failPulseDurationSeconds)
     {
         if (failPulseTimer <= 0.0f)

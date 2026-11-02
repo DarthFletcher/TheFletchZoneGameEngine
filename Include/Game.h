@@ -28,10 +28,12 @@ enum class CameraMode : uint8_t
 
 class Game {
 public:
+    // Initializes, updates, and shuts down gameplay-owned runtime state.
     bool Initialize(); // ✅ Ensure it matches the cpp function signature
     void Update(float deltaTime);
     void Shutdown();
 
+    // The following accessors expose mission, interaction, scanner, presentation, and camera state to UI.
     VaultMissionState GetVaultMissionState() const;
     const char* GetVaultMissionObjectiveText() const;
     bool HasInteractionTarget() const;

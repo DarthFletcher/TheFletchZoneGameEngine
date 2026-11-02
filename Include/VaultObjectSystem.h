@@ -5,6 +5,7 @@
 
 namespace VaultObjectSystem
 {
+    // Ring, core, and exit binding lookup/synchronization helpers.
     VaultRingComponent* FindRingRuntimeComponent(RuntimeWorld* runtimeWorld, VaultGameplayState::RingBinding& ringBinding);
     RuntimeTransformComponent* FindRingRuntimeTransform(RuntimeWorld* runtimeWorld, VaultGameplayState::RingBinding& ringBinding);
     void SyncRingBindingToRuntime(RuntimeWorld* runtimeWorld, VaultGameplayState::RingBinding& ringBinding, bool active, bool completed);

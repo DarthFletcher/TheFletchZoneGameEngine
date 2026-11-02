@@ -25,6 +25,7 @@ extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg
 // ==========================================
 // ✅ Window Procedure (Handles Messages)
 // ==========================================
+// Processes Win32 messages, giving ImGui first refusal and forwarding resize/DPI/close events.
 static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     
     // ✅ Let ImGui handle the message first
@@ -156,6 +157,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
 // ==========================================
 // ✅ DPI Awareness to String Helper
 // ==========================================
+// Converts a Windows DPI-awareness enum to a diagnostic label.
 static const char* DpiAwarenessToString(DPI_AWARENESS awareness) {
     switch (awareness) {
     case DPI_AWARENESS_INVALID: return "INVALID";
@@ -166,6 +168,7 @@ static const char* DpiAwarenessToString(DPI_AWARENESS awareness) {
     }
 }
 
+// Reports whether ImGui currently owns mouse input for the active frame.
 bool Engine::IsMouseCapturedByUI()
 {
     if (!ImGui::GetCurrentContext())
@@ -175,6 +178,7 @@ bool Engine::IsMouseCapturedByUI()
     return io.WantCaptureMouse;
 }
 
+// Reports whether ImGui currently owns keyboard input for the active frame.
 bool Engine::IsKeyboardCapturedByUI()
 {
     if (!ImGui::GetCurrentContext())
@@ -187,6 +191,7 @@ bool Engine::IsKeyboardCapturedByUI()
 // ==========================================
 // ✅ Log Startup Banner
 // ==========================================
+// Logs DPI, memory, GPU, display, ImGui, and build information during startup.
 static void LogStartupBanner() {
     // 🧠 DPI awareness
     DPI_AWARENESS_CONTEXT context = GetThreadDpiAwarenessContext();
@@ -250,11 +255,13 @@ static void LogStartupBanner() {
 // ==========================================
 // ✅ Engine Initialization With Splash Screen
 // ==========================================
+// Returns a monotonic boot timestamp used by splash progress diagnostics.
 static float GetBootNowSeconds()
 {
     return (float)(GetTickCount64() / 1000.0);
 }
 
+// Initializes logging, editor state, windowing, graphics, splash, and input in boot stages.
 bool Engine::Initialize(HINSTANCE hInstance, int nCmdShow)
 {
     Logger::Initialize("engine.log");
@@ -367,6 +374,7 @@ bool Engine::Initialize(HINSTANCE hInstance, int nCmdShow)
 // ==========================================
 // ✅ Main Run Loop (Optimized)
 // ==========================================
+// Runs the message, input, update, render, present, and frame-timing loop until shutdown.
 void Engine::Run() {
     Logger::Log(LogLevel::Info, "🎮 Starting Engine Run Loop...");
 
@@ -439,6 +447,7 @@ void Engine::Run() {
 // ==========================================
 // ✅ Graceful Shutdown
 // ==========================================
+// Shuts down gameplay, input, splash, material/texture, graphics, and logging systems in dependency order.
 void Engine::Shutdown() {
     Logger::Log(LogLevel::Info, "💤 Shutting down engine...");
 
@@ -459,6 +468,7 @@ void Engine::Shutdown() {
 // ==========================================
 // ✅ Window Initialization
 // ==========================================
+// Registers the Win32 class, creates the main window, applies DPI awareness, and shows it.
 bool Engine::InitializeWindow(HINSTANCE hInstance, int nCmdShow) {
     Logger::Log(LogLevel::Info, "📐 Creating application window...");
 
@@ -516,6 +526,7 @@ bool Engine::InitializeWindow(HINSTANCE hInstance, int nCmdShow) {
 // ==========================================
 // ✅ Register Window Class
 // ==========================================
+// Registers the application window class and terminates startup if registration fails.
 void Engine::RegisterWindowClass(HINSTANCE hInstance) {
     WNDCLASSEX wc = {};
     wc.cbSize = sizeof(WNDCLASSEX);
@@ -541,6 +552,7 @@ void Engine::RegisterWindowClass(HINSTANCE hInstance) {
 // ==========================================
 // ✅ Input Handling
 // ==========================================
+// Samples input and stops the engine on Escape unless keyboard input belongs to the UI.
 void Engine::ProcessInput() {
     input.Update();
 
@@ -556,6 +568,7 @@ void Engine::ProcessInput() {
 // ==========================================
 // ✅ Game Update Logic
 // ==========================================
+// Advances timers/editor AI and updates gameplay only while the engine is Playing.
 void Engine::Update() {
     timer.Tick();
     editorState.blackFlameAI.Update();
@@ -566,6 +579,7 @@ void Engine::Update() {
 // ==========================================
 // ✅ Rendering Frame
 // ==========================================
+// Delegates the current frame's rendering to Graphics; the parameter is retained for the engine API.
 void Engine::Render(HWND hWnd) {
     (void)hWnd;
     Logger::Log(LogLevel::Debug, "🎮 Render()");
@@ -575,6 +589,7 @@ void Engine::Render(HWND hWnd) {
 // ==========================================
 // ✅ Message Handling (Unused in current window class)
 // ==========================================
+// Fallback window procedure retained for the Engine class interface; dispatches to DefWindowProc.
 LRESULT CALLBACK Engine::WindowProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
     return DefWindowProc(hWnd, message, wParam, lParam);
@@ -583,6 +598,7 @@ LRESULT CALLBACK Engine::WindowProc(HWND hWnd, UINT message, WPARAM wParam, LPAR
 // ==========================================
 // ✅ Engine Game Loop Wrapper
 // ==========================================
+// Ticks time, updates the splash/game state, and renders one frame while the splash is complete.
 void Engine::GameLoop(HWND hWnd)
 {
     timer.Tick();
@@ -619,11 +635,13 @@ namespace
     static PlayModeSnapshot g_playModeSnapshot{};
 }
 
+// Returns the process-wide editor/play/pause state.
 Engine::State Engine::GetState()
 {
     return g_engineState;
 }
 
+// Changes the process-wide engine state and logs transitions.
 void Engine::SetState(State s)
 {
     if (g_engineState == s)
@@ -634,6 +652,7 @@ void Engine::SetState(State s)
         (s == State::Editing) ? "Editing" : (s == State::Playing) ? "Playing" : "Paused"));
 }
 
+// Captures editor state, clones the scene into RuntimeWorld, and enters Playing; Paused resumes directly.
 bool Engine::StartPlayMode()
 {
     if (g_engineState == State::Playing)
@@ -691,6 +710,7 @@ bool Engine::StartPlayMode()
     return true;
 }
 
+// Toggles Playing and Paused, rejecting pause changes while Editing.
 bool Engine::TogglePauseMode()
 {
     if (g_engineState == State::Editing)
@@ -701,6 +721,7 @@ bool Engine::TogglePauseMode()
     return true;
 }
 
+// Restores the editor snapshot and selection, clears RuntimeWorld, and returns to Editing.
 bool Engine::StopPlayMode()
 {
     if (g_engineState == State::Editing)
@@ -739,6 +760,7 @@ bool Engine::StopPlayMode()
     return true;
 }
 
+// Creates a new editor scene and clears runtime/editor selection state when not playing.
 void Engine::NewScene()
 {
     Scene::NewScene();
@@ -765,12 +787,14 @@ void Engine::NewScene()
     Logger::Log(LogLevel::Info, "New scene created.", "[Engine]");
 }
 
+// Delegates saving the current scene asset to the UI scene service.
 void Engine::SaveScene()
 {
     if (UI::SaveCurrentSceneAsset())
         Logger::Log(LogLevel::Info, "Scene saved.", "[Engine]");
 }
 
+// Reloads the current scene asset through the UI scene service.
 void Engine::LoadScene()
 {
     if (UI::LoadSceneAssetFromPath(UI::GetCurrentSceneAssetPath()))

@@ -7,9 +7,11 @@
 class Camera
 {
 public:
+    // Configures a left-handed perspective camera and its look-at basis.
     void SetPerspective(float fovY, float aspect, float nearZ, float farZ);
     void SetLookAt(const DirectX::XMFLOAT3& pos, const DirectX::XMFLOAT3& target, const DirectX::XMFLOAT3& up);
 
+    // Returns a value-owned camera packet containing view and projection matrices.
     CameraData BuildDataLH() const;
 
 private:

@@ -1,5 +1,6 @@
 #include "VaultRuntime.h"
 
+// Converts the runtime node-type enum to the gameplay binding enum.
 VaultGameplayState::NodeType ToVaultNodeType(VaultNodeComponent::Type type)
 {
     switch (type)
@@ -20,6 +21,7 @@ VaultGameplayState::NodeType ToVaultNodeType(VaultNodeComponent::Type type)
     }
 }
 
+// Converts the gameplay binding node-type enum to the runtime component enum.
 VaultNodeComponent::Type ToRuntimeNodeType(VaultGameplayState::NodeType type)
 {
     switch (type)
@@ -40,6 +42,7 @@ VaultNodeComponent::Type ToRuntimeNodeType(VaultGameplayState::NodeType type)
     }
 }
 
+// Converts the runtime node-state enum to the gameplay binding enum.
 VaultGameplayState::NodeState ToVaultNodeState(VaultNodeComponent::State state)
 {
     switch (state)
@@ -56,6 +59,7 @@ VaultGameplayState::NodeState ToVaultNodeState(VaultNodeComponent::State state)
     }
 }
 
+// Converts the gameplay binding node-state enum to the runtime component enum.
 VaultNodeComponent::State ToRuntimeNodeState(VaultGameplayState::NodeState state)
 {
     switch (state)

@@ -7,6 +7,7 @@
 class CameraSystem
 {
 public:
+    // Initializes the legacy runtime camera once, updates it per frame, and exposes its packet.
     static void InitializeOnce();
 
     // Phase 3C: exactly one deterministic update per frame.

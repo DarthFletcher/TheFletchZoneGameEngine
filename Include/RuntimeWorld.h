@@ -36,6 +36,7 @@ struct RuntimeWorldStats
 class RuntimeWorld
 {
 public:
+    // Owns runtime entities and component stores cloned from, but distinct from, editor scene data.
     RuntimeWorld() = default;
 
     void Clear();

@@ -7,6 +7,7 @@ namespace VaultLordSystem
 {
     namespace
     {
+        // Computes Euclidean world-space distance for threat influence.
         float Distance(const DirectX::XMFLOAT3& a, const DirectX::XMFLOAT3& b)
         {
             const float dx = a.x - b.x;
@@ -16,6 +17,8 @@ namespace VaultLordSystem
         }
     }
 
+    // Updates every enabled Lord's distance, active/discovered state, and clamped threat level.
+    // The result identifies the strongest threat for audio and scanner consumers.
     PresenceUpdateResult UpdatePresence(RuntimeWorld& runtimeWorld, const DirectX::XMFLOAT3& playerPosition)
     {
         PresenceUpdateResult result{};
@@ -60,6 +63,7 @@ namespace VaultLordSystem
         return result;
     }
 
+    // Selects the strongest enabled threat signal, breaking equal-threat ties by entity ID.
     ThreatSignal FindStrongestThreatSignal(const RuntimeWorld& runtimeWorld)
     {
         ThreatSignal signal{};

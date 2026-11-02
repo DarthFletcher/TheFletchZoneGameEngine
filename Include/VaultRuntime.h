@@ -144,6 +144,7 @@ struct VaultContextHintState
     bool shownFragileNode = false;
 };
 
+// Converts node type/state values between authoring gameplay bindings and runtime components.
 VaultGameplayState::NodeType ToVaultNodeType(VaultNodeComponent::Type type);
 VaultNodeComponent::Type ToRuntimeNodeType(VaultGameplayState::NodeType type);
 VaultGameplayState::NodeState ToVaultNodeState(VaultNodeComponent::State state);

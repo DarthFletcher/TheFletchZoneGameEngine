@@ -2,6 +2,7 @@
 
 namespace VaultObjectSystem
 {
+    // Resolves and caches a ring's runtime entity, returning its component when present.
     VaultRingComponent* FindRingRuntimeComponent(RuntimeWorld* runtimeWorld, VaultGameplayState::RingBinding& ringBinding)
     {
         if (!runtimeWorld)
@@ -15,6 +16,7 @@ namespace VaultObjectSystem
             : nullptr;
     }
 
+    // Resolves and caches a ring's runtime entity, returning its mutable transform.
     RuntimeTransformComponent* FindRingRuntimeTransform(RuntimeWorld* runtimeWorld, VaultGameplayState::RingBinding& ringBinding)
     {
         if (!runtimeWorld)
@@ -28,6 +30,7 @@ namespace VaultObjectSystem
             : nullptr;
     }
 
+    // Writes ring active/completed presentation state to its runtime component.
     void SyncRingBindingToRuntime(RuntimeWorld* runtimeWorld, VaultGameplayState::RingBinding& ringBinding, bool active, bool completed)
     {
         VaultRingComponent* runtimeRing = FindRingRuntimeComponent(runtimeWorld, ringBinding);
@@ -38,6 +41,7 @@ namespace VaultObjectSystem
         runtimeRing->completed = completed;
     }
 
+    // Resolves and caches a core binding's runtime component.
     VaultCoreComponent* FindCoreRuntimeComponent(RuntimeWorld* runtimeWorld, VaultGameplayState::CoreBinding& coreBinding)
     {
         if (!runtimeWorld)
@@ -51,6 +55,7 @@ namespace VaultObjectSystem
             : nullptr;
     }
 
+    // Resolves and caches an exit binding's runtime component.
     VaultExitComponent* FindExitRuntimeComponent(RuntimeWorld* runtimeWorld, VaultGameplayState::ExitBinding& exitBinding)
     {
         if (!runtimeWorld)
@@ -64,6 +69,7 @@ namespace VaultObjectSystem
             : nullptr;
     }
 
+    // Imports runtime core unlock state into both gameplay state and mission state.
     void SyncCoreBindingFromRuntime(RuntimeWorld* runtimeWorld, VaultGameplayState::CoreBinding& coreBinding, VaultGameplayState& state, VaultMission& mission)
     {
         VaultCoreComponent* runtimeCore = FindCoreRuntimeComponent(runtimeWorld, coreBinding);
@@ -74,6 +80,7 @@ namespace VaultObjectSystem
         mission.coreUnlocked = runtimeCore->unlocked;
     }
 
+    // Exports unlock/stabilized mission state to the runtime core component.
     void SyncCoreBindingToRuntime(RuntimeWorld* runtimeWorld, VaultGameplayState::CoreBinding& coreBinding, const VaultGameplayState& state, const VaultMission& mission)
     {
         VaultCoreComponent* runtimeCore = FindCoreRuntimeComponent(runtimeWorld, coreBinding);
@@ -85,6 +92,7 @@ namespace VaultObjectSystem
             mission.state == VaultMissionState::Escaped;
     }
 
+    // Imports runtime exit offset/open state into the gameplay binding.
     void SyncExitBindingFromRuntime(RuntimeWorld* runtimeWorld, VaultGameplayState::ExitBinding& exitBinding)
     {
         VaultExitComponent* runtimeExit = FindExitRuntimeComponent(runtimeWorld, exitBinding);
@@ -95,6 +103,7 @@ namespace VaultObjectSystem
         exitBinding.opened = runtimeExit->opened;
     }
 
+    // Exports mission unlock/open state and offset to the runtime exit component.
     void SyncExitBindingToRuntime(RuntimeWorld* runtimeWorld, VaultGameplayState::ExitBinding& exitBinding, const VaultMission& mission)
     {
         VaultExitComponent* runtimeExit = FindExitRuntimeComponent(runtimeWorld, exitBinding);

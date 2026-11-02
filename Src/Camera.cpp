@@ -4,6 +4,7 @@
 
 using namespace DirectX;
 
+// Stores perspective parameters used by the next left-handed projection build.
 void Camera::SetPerspective(float fovY, float aspect, float nearZ, float farZ)
 {
     fovY_ = fovY;
@@ -12,6 +13,7 @@ void Camera::SetPerspective(float fovY, float aspect, float nearZ, float farZ)
     farZ_ = farZ;
 }
 
+// Stores the eye, target, and up vectors used by the next left-handed view build.
 void Camera::SetLookAt(const XMFLOAT3& pos, const XMFLOAT3& target, const XMFLOAT3& up)
 {
     position_ = pos;
@@ -19,6 +21,8 @@ void Camera::SetLookAt(const XMFLOAT3& pos, const XMFLOAT3& target, const XMFLOA
     up_ = up;
 }
 
+// Builds a camera packet containing world position, view matrix, and perspective matrix.
+// The aspect ratio is clamped away from zero before projection construction.
 CameraData Camera::BuildDataLH() const
 {
     CameraData out{};
