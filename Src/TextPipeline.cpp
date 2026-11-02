@@ -143,6 +143,20 @@ bool TextPipeline::Initialize(ID3D12Device* device)
         return false;
     }
 
+    // World-space labels use the same shader/root-signature contract but participate in
+    // depth testing so nearby scene geometry can occlude them without writing depth.
+    depth.DepthEnable = TRUE;
+    depth.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ZERO;
+    depth.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
+    pipelineDescription.DepthStencilState = depth;
+    hr = device->CreateGraphicsPipelineState(&pipelineDescription, IID_PPV_ARGS(&worldPipelineState_));
+    if (FAILED(hr) || !worldPipelineState_)
+    {
+        lastError_ = std::format("World text pipeline state creation failed HR=0x{:08X}", static_cast<UINT>(hr));
+        Logger::Log(LogLevel::Error, lastError_, "TextPipeline");
+        return false;
+    }
+
     initialized_ = true;
     device_ = device;
     Logger::Log(LogLevel::Info, "Text pipeline initialized: alpha blend, no culling, depth disabled.", "TextPipeline");
@@ -155,6 +169,7 @@ bool TextPipeline::Initialize(ID3D12Device* device)
 void TextPipeline::Release()
 {
     pipelineState_.Reset();
+    worldPipelineState_.Reset();
     rootSignature_.Reset();
     initialized_ = false;
     vertexShaderReady_ = false;

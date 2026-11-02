@@ -54,10 +54,13 @@ public:
     ID3D12RootSignature* GetRootSignature() const { return rootSignature_.Get(); }
     // Returns the alpha-blended text pipeline state.
     ID3D12PipelineState* GetPipelineState() const { return pipelineState_.Get(); }
+    // Returns the alpha-blended world-text pipeline with depth testing enabled and depth writes disabled.
+    ID3D12PipelineState* GetWorldPipelineState() const { return worldPipelineState_.Get(); }
 
 private:
     Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSignature_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipelineState_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> worldPipelineState_;
     bool initialized_ = false;
     bool vertexShaderReady_ = false;
     bool pixelShaderReady_ = false;

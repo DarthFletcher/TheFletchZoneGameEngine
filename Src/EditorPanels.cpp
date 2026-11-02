@@ -2345,6 +2345,9 @@ namespace EditorPanels
                 bool renderTestText = gfx.IsDiagnosticTextEnabled();
                 if (ImGui::Checkbox("Render Test Text##Diagnostics", &renderTestText))
                     gfx.SetDiagnosticTextEnabled(renderTestText && gfx.IsDiagnosticTextInitialized());
+                bool renderWorldTestText = gfx.IsDiagnosticWorldTextEnabled();
+                if (ImGui::Checkbox("Render World Test Text##Diagnostics", &renderWorldTestText))
+                    gfx.SetDiagnosticWorldTextEnabled(renderWorldTestText && gfx.IsDiagnosticTextInitialized());
 
                 ImGui::Separator();
 

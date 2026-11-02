@@ -2024,6 +2024,7 @@ void Graphics::BeginFrame(HWND hWnd)
     {
         diagnosticText.Release();
         diagnosticTextEnabled = false;
+        diagnosticWorldTextEnabled = false;
     }
 
     if (diagnosticTextInitializationRequested)
@@ -2031,6 +2032,9 @@ void Graphics::BeginFrame(HWND hWnd)
         diagnosticTextInitializationRequested = false;
         const bool initialized = diagnosticText.Initialize(device.Get(), "Assets/Fonts/Roboto-Medium.ttf", 32.0f);
         diagnosticTextEnabled = false;
+        diagnosticWorldTextEnabled = false;
+        if (initialized)
+            diagnosticText.SetWorldText("WORLD TEXT TEST", { 0.35f, 0.90f, 1.0f, 1.0f });
         if (!initialized)
             Logger::Log(LogLevel::Error, diagnosticText.GetLastError(), "TextRenderer");
     }
@@ -3295,6 +3299,8 @@ void Graphics::RenderSceneToTarget()
 
     if (diagnosticTextEnabled && diagnosticText.IsInitializedFor(device.Get()))
         diagnosticText.Draw(commandList.Get(), currentBackBufferIndex, sceneRTWidth, sceneRTHeight);
+    if (diagnosticWorldTextEnabled && diagnosticText.IsInitializedFor(device.Get()))
+        diagnosticText.DrawWorld(commandList.Get(), currentBackBufferIndex, camera, { 0.0f, 1.5f, 0.0f }, 0.02f);
 
     transitionResource(sceneRenderTarget.Get(), sceneRTState, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }

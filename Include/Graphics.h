@@ -243,6 +243,10 @@ public:
     void SetDiagnosticTextEnabled(bool enabled) { diagnosticTextEnabled = enabled; }
     // Reports whether the diagnostic text draw is enabled.
     bool IsDiagnosticTextEnabled() const { return diagnosticTextEnabled; }
+    // Enables or disables the fixed camera-facing world-text diagnostic draw.
+    void SetDiagnosticWorldTextEnabled(bool enabled) { diagnosticWorldTextEnabled = enabled; }
+    // Reports whether the world-space diagnostic text draw is enabled.
+    bool IsDiagnosticWorldTextEnabled() const { return diagnosticWorldTextEnabled; }
     // Reports whether the diagnostic text renderer has completed initialization.
     bool IsDiagnosticTextInitialized() const { return diagnosticText.IsInitialized(); }
     // Returns the diagnostic text renderer's latest initialization error.
@@ -637,6 +641,7 @@ private:
     TextRenderer diagnosticText;
     bool diagnosticTextInitializationRequested = false;
     bool diagnosticTextEnabled = false;
+    bool diagnosticWorldTextEnabled = false;
 
     struct alignas(256) BlackFlameFxCBData
     {

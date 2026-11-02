@@ -2,6 +2,7 @@
 
 #include "FontAtlas.h"
 #include "TextPipeline.h"
+#include "CameraData.h"
 
 #include <d3d12.h>
 #include <wrl.h>
@@ -20,10 +21,15 @@ public:
 
     // Rebuilds CPU glyph quads for the supplied screen-space diagnostic string.
     bool SetText(const std::string& text);
+    // Builds a second CPU glyph batch for a camera-facing world-space label.
+    bool SetWorldText(const std::string& text, const DirectX::XMFLOAT4& color);
     // Grows only the upload buffer for the completed frame slot when the text needs more vertices.
     bool Prepare(UINT frameIndex);
     // Records one screen-aligned text draw into the active scene render pass.
     void Draw(ID3D12GraphicsCommandList* commandList, UINT frameIndex, UINT viewportWidth, UINT viewportHeight) const;
+    // Records the world batch using the supplied Scene View camera and fixed world anchor.
+    void DrawWorld(ID3D12GraphicsCommandList* commandList, UINT frameIndex, const CameraData& camera,
+        const DirectX::XMFLOAT3& worldPosition, float worldScale) const;
 
     bool IsInitialized() const { return initialized_; }
     bool IsInitializedFor(ID3D12Device* device) const { return initialized_ && device_ == device; }
@@ -47,17 +53,29 @@ private:
         Microsoft::WRL::ComPtr<ID3D12Resource> styleBuffer;
         TextStyleConstants* mappedStyle = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS styleGpuAddress = 0;
+
+        Microsoft::WRL::ComPtr<ID3D12Resource> worldVertexBuffer;
+        TextVertex* mappedWorldVertices = nullptr;
+        D3D12_VERTEX_BUFFER_VIEW worldVertexView{};
+        Microsoft::WRL::ComPtr<ID3D12Resource> worldTransformBuffer;
+        TextTransformConstants* mappedWorldTransform = nullptr;
+        D3D12_GPU_VIRTUAL_ADDRESS worldTransformGpuAddress = 0;
+        Microsoft::WRL::ComPtr<ID3D12Resource> worldStyleBuffer;
+        TextStyleConstants* mappedWorldStyle = nullptr;
+        D3D12_GPU_VIRTUAL_ADDRESS worldStyleGpuAddress = 0;
     };
 
     bool EnsureFrameCapacity(UINT frameIndex, size_t requiredVertices);
     static size_t NextCapacity(size_t requiredVertices);
     static D3D12_RESOURCE_DESC MakeBufferDescription(UINT64 size);
+    bool BuildGlyphGeometry(const std::string& text, const DirectX::XMFLOAT4& color, std::vector<TextVertex>& outVertices) const;
 
     ID3D12Device* device_ = nullptr;
     FontAtlas atlas_;
     TextPipeline pipeline_;
     FrameResources frames_[3]{};
     std::vector<TextVertex> vertices_;
+    std::vector<TextVertex> worldVertices_;
     std::string text_;
     std::string lastError_;
     bool initialized_ = false;
