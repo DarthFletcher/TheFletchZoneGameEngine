@@ -25,6 +25,7 @@ Microsoft::WRL::ComPtr<IDXGIAdapter1> GPUSelection::selectedGPU;
 
 // ✅ Convert Wide String to Narrow String
 std::string Utils::WideStringToString(const std::wstring& wstr) {
+    // Converts UTF-16 text to UTF-8 using the Windows conversion APIs.
     if (wstr.empty()) return std::string();
     int size_needed = WideCharToMultiByte(CP_UTF8, 0, wstr.c_str(), -1, nullptr, 0, nullptr, nullptr);
     std::string strTo(size_needed, 0);
@@ -35,6 +36,7 @@ std::string Utils::WideStringToString(const std::wstring& wstr) {
 
 // ✅ Convert Narrow String to Wide String
 std::wstring Utils::StringToWideString(const std::string& str) {
+    // Converts UTF-8 text to UTF-16 for Windows and DXGI APIs.
     if (str.empty()) return std::wstring();
     int size_needed = MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, nullptr, 0);
     std::wstring wstrTo(size_needed, 0);
@@ -45,6 +47,7 @@ std::wstring Utils::StringToWideString(const std::string& str) {
 
 // ✅ Convert HRESULT to readable string
 std::string Utils::HrToString(HRESULT hr) {
+    // Converts an HRESULT through _com_error so diagnostics contain readable system text.
     _com_error err(hr);
     return Utils::WideStringToString(err.ErrorMessage()); // ✅ Fix wide string conversion issue
 }
@@ -63,6 +66,7 @@ std::string Utils::WideToUTF8(const std::wstring& wstr)
 // UTF-8 -> UTF-16 helper (replaces deprecated std::filesystem::u8path)
 std::wstring Utils::Utf8ToWide(const char* utf8) noexcept
 {
+    // Converts a nullable UTF-8 C string to UTF-16 without propagating conversion failures.
     if (!utf8) return {};
     int len = ::MultiByteToWideChar(CP_UTF8, 0, utf8, -1, nullptr, 0);
     if (len <= 1) return {};
@@ -88,6 +92,7 @@ static std::string WideToUtf8(const std::wstring& wide) noexcept
 
 // ✅ List Available GPUs
 void GPUSelection::ListAvailableGPUs() {
+    // Rebuilds the visible DXGI adapter-name list; factory/enumeration failures leave the list empty or partial.
     gpuList.clear();
     Microsoft::WRL::ComPtr<IDXGIFactory6> factory;
     HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
@@ -125,6 +130,7 @@ void GPUSelection::SelectGPU(int index)
 
 // ✅ Select GPU by Index (Now merged with SelectGPU)
 Microsoft::WRL::ComPtr<IDXGIAdapter1> GPUSelection::SelectGPUByIndex(int index) {
+    // Reopens DXGI, validates the requested list index, and retains the selected adapter for renderer setup.
     Microsoft::WRL::ComPtr<IDXGIFactory6> factory;
     HRESULT hr = CreateDXGIFactory1(IID_PPV_ARGS(&factory));
     if (FAILED(hr)) {
@@ -197,8 +203,10 @@ static ImVec2 SanitizeViewportSize(const ImVec2& raw)
 // ✅ Convert D3D12_AUTO_BREADCRUMB_OP to String
 const char* D3D12AutoBreadcrumbOpToString(D3D12_AUTO_BREADCRUMB_OP op)
 {
+    // Maps DRED command-history enum values to stable labels used in crash logs.
     switch (op)
     {
+    // Serializes available breadcrumb and page-fault diagnostics to a timestamped log, with a temp-path fallback.
     case D3D12_AUTO_BREADCRUMB_OP_SETMARKER: return "SetMarker";
     case D3D12_AUTO_BREADCRUMB_OP_BEGINEVENT: return "BeginEvent";
     case D3D12_AUTO_BREADCRUMB_OP_ENDEVENT: return "EndEvent";
@@ -358,6 +366,7 @@ void WriteDredCrashLogToFile(const D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1* breadcru
 // ✅ Handle DRED Dump
 void HandleDredDump(ID3D12Device* device, const std::string& stage)
 {
+    // Queries device-removal diagnostics and delegates their persistence to WriteDredCrashLogToFile.
     Logger::Log(LogLevel::Error, std::format("💥 Device lost during {}. Attempting to retrieve DRED info...", stage));
 
     if (!device)

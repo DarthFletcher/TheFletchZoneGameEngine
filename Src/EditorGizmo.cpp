@@ -24,6 +24,9 @@ namespace
         ImVec2 sceneSize,
         ImVec2& outScreen)
     {
+        // Projects a world-space point through the editor camera into the ImGui scene viewport.
+        // The returned coordinates are viewport-relative screen coordinates; points outside the
+        // camera depth range are rejected so gizmo handles are not drawn behind the camera.
         const XMMATRIX view = XMLoadFloat4x4(&camera.view);
         const XMMATRIX proj = XMLoadFloat4x4(&camera.proj);
         const XMVECTOR pos = XMVectorSet(worldPos.x, worldPos.y, worldPos.z, 1.0f);
@@ -51,6 +54,8 @@ namespace
         ImVec2 sceneSize,
         WorldRay& outRay)
     {
+        // Converts viewport mouse coordinates into a ray by unprojecting the near and far clip points.
+        // The ray is later intersected with a gizmo drag plane to recover a world-space mouse position.
         const float width = (std::max)(sceneSize.x, 1.0f);
         const float height = (std::max)(sceneSize.y, 1.0f);
         const float localX = mousePos.x - sceneMin.x;
@@ -83,6 +88,8 @@ namespace
 
     static bool IntersectRayPlane(const WorldRay& ray, const XMFLOAT3& planePoint, const XMFLOAT3& planeNormal, XMFLOAT3& outHit)
     {
+        // Finds the forward intersection of an editor picking ray with a drag plane.
+        // Parallel planes and intersections behind the camera are treated as invalid hits.
         const XMVECTOR origin = XMLoadFloat3(&ray.origin);
         const XMVECTOR dir = XMLoadFloat3(&ray.direction);
         const XMVECTOR point = XMLoadFloat3(&planePoint);
@@ -112,6 +119,7 @@ namespace
 
     static float SnapValue(float value, float step)
     {
+        // Quantizes a gizmo value to the requested editor snapping increment.
         if (step <= 0.0f)
             return value;
         return std::round(value / step) * step;
@@ -255,6 +263,7 @@ namespace
 
     static void ComputeAxisBasis(const SceneInstance& instance, EditorGizmo::Space space, XMFLOAT3& outX, XMFLOAT3& outY, XMFLOAT3& outZ)
     {
+        // Supplies either fixed world axes or axes rotated by the instance's local Euler rotation.
         if (space == EditorGizmo::Space::World)
         {
             outX = { 1.0f, 0.0f, 0.0f };
@@ -425,6 +434,8 @@ namespace
 
     static bool TryGetParentWorldMatrix(const SceneInstance& instance, XMMATRIX& outParentWorld)
     {
+        // Retrieves the selected instance's parent transform so world-space edits can be converted
+        // back to the local transform stored by the scene hierarchy.
         const uint32_t parentId = Scene::GetParentInstanceId(instance.instanceId);
         if (parentId == 0)
             return false;
@@ -478,6 +489,8 @@ namespace
 
     static void SetInstanceWorldPosition(SceneInstance& instance, const XMFLOAT3& worldPos)
     {
+        // Applies a world-space position while preserving the scene's local-position representation.
+        // Root instances receive the position directly; children are transformed by the inverse parent.
         XMMATRIX parentWorld{};
         if (!TryGetParentWorldMatrix(instance, parentWorld))
         {
@@ -492,6 +505,8 @@ namespace
 
     static void ApplyWorldAxisRotationToLocal(SceneInstance& instance, const XMFLOAT3& startLocalEuler, const XMFLOAT3& worldAxis, float angle)
     {
+        // Applies a world-axis rotation and decomposes the result back into the instance's local Euler rotation.
+        // Parent rotation is accounted for when the edited instance is nested in the scene hierarchy.
         const XMMATRIX localStart = XMMatrixRotationRollPitchYaw(startLocalEuler.x, startLocalEuler.y, startLocalEuler.z);
         const XMMATRIX deltaWorld = XMMatrixRotationAxis(XMVector3Normalize(XMLoadFloat3(&worldAxis)), angle);
 
@@ -537,6 +552,7 @@ namespace
 
 void EditorGizmo::SetMode(Mode m)
 {
+    // Changes the active manipulation mode and clears transient hover/drag state from the previous mode.
     if (mode == m)
         return;
 
@@ -570,6 +586,9 @@ void EditorGizmo::Update(
     bool allowInput,
     bool useSelectionCenter)
 {
+    // Draws the gizmo into the scene viewport and processes the current frame's mouse/keyboard interaction.
+    // Input is accepted only when the caller permits it; successful edits are written to SceneInstance
+    // transforms, using world-space selection centers for multi-object manipulation when requested.
     if (!instance || !drawList)
         return;
 

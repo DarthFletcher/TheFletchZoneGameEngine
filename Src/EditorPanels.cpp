@@ -176,6 +176,8 @@ namespace EditorPanels
 
     static bool SaveCurrentSelectionAsPrefab(EditorState& editor)
     {
+        // Serializes the current scene selection to the default prefab path and opens the prefab workflow
+        // only after Scene has successfully persisted the selection.
         if (!Scene::GetSelectedInstance())
             return false;
 
@@ -192,6 +194,8 @@ namespace EditorPanels
 
     static bool ExecuteEditorCommand(EditorState& editor, std::unique_ptr<IEditorCommand> command)
     {
+        // Routes a successful command through the shared history manager and records its history kind so
+        // the UI can present consistent undo/redo state alongside snapshot-based edits.
         if (!editor.commandManager.ExecuteCommand(std::move(command)))
             return false;
 
@@ -202,6 +206,8 @@ namespace EditorPanels
 
     static bool DuplicateCurrentSelection(EditorState& editor)
     {
+        // Resolves the active or multi-selection into instance IDs, duplicates it through an undoable command,
+        // and updates the editor anchor to the resulting selection center.
         std::vector<uint32_t> selectionIds = Scene::GetSelectedInstanceIds();
         if (selectionIds.empty())
         {
@@ -219,6 +225,8 @@ namespace EditorPanels
 
     static bool DeleteCurrentSelection(EditorState& editor)
     {
+        // Deletes the active or multi-selection through the command history while preserving scene selection
+        // and serialized data for undo.
         std::vector<uint32_t> selectionIds = Scene::GetSelectedInstanceIds();
         if (selectionIds.empty())
         {
@@ -236,6 +244,7 @@ namespace EditorPanels
 
     static bool CreateEmptyParentForSelection(EditorState& editor)
     {
+        // Groups the current selection under a newly created empty scene instance through command history.
         const std::vector<uint32_t> selectionIds = Scene::GetSelectedInstanceIds();
         if (selectionIds.empty())
             return false;
@@ -290,6 +299,8 @@ namespace EditorPanels
 
     static void PushUndoSnapshot(EditorState& editor)
     {
+        // Captures serialized scene data plus selection IDs, suppressing duplicate snapshots and bounding
+        // snapshot history before invalidating redo entries.
         const SceneHistoryEntry snapshot = MakeHistoryEntry();
         if (!editor.undoSceneSnapshots.empty() && editor.undoSceneSnapshots.back().sceneSnapshot == snapshot.sceneSnapshot &&
             editor.undoSceneSnapshots.back().activeSelectedInstanceId == snapshot.activeSelectedInstanceId &&
@@ -2768,6 +2779,8 @@ namespace EditorPanels
 
     static void DrawHierarchyNode(uint32_t instanceId, EditorState& editor)
     {
+        // Renders one scene instance and its descendants, synchronizing tree selection and hierarchy actions
+        // with Scene's instance-ID based selection state.
         SceneInstance* instance = nullptr;
         const auto& instances = Scene::GetInstances();
         for (size_t i = 0; i < instances.size(); ++i)
@@ -4310,6 +4323,8 @@ namespace EditorPanels
 
     void DrawAll()
     {
+    // Submits the editor's enabled panels for the current frame; individual panels own their ImGui visibility
+    // and scene/asset interaction state.
         if (g_scene.open) g_scene.draw();
         if (g_game.open) g_game.draw();
         if (g_hierarchy.open) g_hierarchy.draw();
@@ -4407,6 +4422,7 @@ namespace EditorPanels
 
     bool ExecuteUndoCommand()
     {
+    // Undoes the newest command entry and lets the command manager restore scene data and selection state.
         if (!g_engineInstance)
             return false;
 
@@ -4419,6 +4435,7 @@ namespace EditorPanels
 
     bool ExecuteRedoCommand()
     {
+    // Re-executes the newest redo command and returns it to the undo history when successful.
         if (!g_engineInstance)
             return false;
 
@@ -4445,6 +4462,7 @@ namespace EditorPanels
 
     bool ExecuteDeleteSelectionCommand()
     {
+    // Exposes selection deletion to menu/shortcut callers through the same command path as the hierarchy UI.
         if (!g_engineInstance)
             return false;
         return DeleteCurrentSelection(g_engineInstance->GetEditorState());
@@ -4457,6 +4475,7 @@ namespace EditorPanels
 
     static ImTextureID GetAssetThumbnailTexture(const std::string& assetId, const std::string& fallbackTexturePath)
     {
+    // Resolves or caches an ImGui texture ID for an asset thumbnail, using the fallback source when needed.
         if (assetId.empty() && fallbackTexturePath.empty())
             return 0;
 
@@ -4584,6 +4603,7 @@ namespace EditorPanels
 
     void RevealAssetInBrowser(const std::string& assetId)
     {
+    // Moves the asset browser to the asset's folder and queues the asset for visual selection.
         if (assetId.empty())
             return;
         QueueAssetSelection(assetId);
@@ -4618,6 +4638,8 @@ namespace EditorPanels
 
     static bool ApplyMaterialToSceneInstance(EditorState& editor, SceneInstance* instance, int materialIndex)
     {
+    // Assigns a material to a compatible scene instance and records the edit through the editor's existing
+    // scene-dirty and history workflow.
         MaterialManager& materials = MaterialManager::GetInstance();
         if (!CanAssignMaterialToInstance(instance))
             return false;
@@ -4638,6 +4660,7 @@ namespace EditorPanels
 
     static void DrawSceneMaterialDropOverlay(ImDrawList* drawList, ImVec2 imageMin, ImVec2 imageSize)
     {
+    // Draws the viewport affordance shown while a material asset can be dropped onto the scene view.
         if (!drawList)
             return;
 
@@ -4719,6 +4742,7 @@ namespace EditorPanels
 
     static void DrawSceneCameraIcons(const CameraData& camera, ImDrawList* drawList, ImVec2 sceneMin, ImVec2 sceneSize)
     {
+    // Overlays camera markers projected into the scene viewport without changing runtime camera state.
         using namespace DirectX;
 
         if (!drawList)
@@ -4864,6 +4888,7 @@ namespace EditorPanels
 
     static void SetInstanceAsMainCamera(SceneInstance* selected)
     {
+    // Marks a selected scene camera as the main camera and refreshes the scene's render-instance state.
         if (!selected || !selected->camera.enabled)
             return;
 
@@ -4898,6 +4923,7 @@ namespace EditorPanels
 
     static std::vector<std::filesystem::path> EnumerateTextureAssets()
     {
+    // Recursively discovers supported texture files below the project Assets tree for the asset browser.
         std::vector<std::filesystem::path> result;
         const std::filesystem::path assetRoot = std::filesystem::path("Assets");
         if (!std::filesystem::exists(assetRoot))
@@ -4971,6 +4997,7 @@ namespace EditorPanels
 
     static std::vector<std::filesystem::path> EnumerateSceneAssets()
     {
+    // Discovers scene assets below Assets and returns them in the browser's stable ordering.
         std::vector<std::filesystem::path> result;
         const std::filesystem::path assetRoot = std::filesystem::path("Assets");
         if (!std::filesystem::exists(assetRoot))
@@ -4999,6 +5026,7 @@ namespace EditorPanels
 
     static std::vector<std::filesystem::path> EnumerateAssetFolders()
     {
+    // Enumerates folders available for navigation in the asset browser.
         std::vector<std::filesystem::path> result;
         EnsureAssetCurrentFolderValid();
         const std::filesystem::path assetRoot = g_AssetCurrentFolder;
@@ -5021,6 +5049,7 @@ namespace EditorPanels
 
     static bool CreateAssetFolder(std::filesystem::path& outCreatedPath)
     {
+    // Creates a non-conflicting folder in the current asset-browser directory and returns its path.
         EnsureAssetCurrentFolderValid();
         const std::string folderName = "New Folder";
         std::filesystem::path folderPath = g_AssetCurrentFolder / folderName;
@@ -5041,6 +5070,7 @@ namespace EditorPanels
 
     static bool RenameAssetFolder(const std::filesystem::path& sourcePath, const std::string& requestedName, std::filesystem::path& outRenamedPath)
     {
+    // Validates and renames an asset folder without allowing the operation to escape the asset root.
         if (requestedName.empty() || requestedName == "." || requestedName == "..")
             return false;
 
@@ -5070,6 +5100,7 @@ namespace EditorPanels
 
     static bool DuplicateAssetFile(const std::filesystem::path& sourcePath, std::filesystem::path& outDuplicatedPath)
     {
+    // Copies an asset to a unique sibling path and reports the resulting file for browser selection.
         if (!std::filesystem::exists(sourcePath) || !std::filesystem::is_regular_file(sourcePath))
             return false;
 
@@ -5109,6 +5140,7 @@ namespace EditorPanels
 
     static bool RenameAssetFile(const std::filesystem::path& sourcePath, const std::string& requestedName, std::filesystem::path& outRenamedPath)
     {
+    // Renames a file while preserving its extension and returning the new asset-browser path.
         if (requestedName.empty() || requestedName == "." || requestedName == "..")
             return false;
         if (!std::filesystem::exists(sourcePath) || !std::filesystem::is_regular_file(sourcePath))
@@ -5186,6 +5218,7 @@ namespace EditorPanels
 
     static bool MoveAssetFileToFolder(const std::filesystem::path& sourcePath, const std::filesystem::path& targetFolder, std::filesystem::path& outMovedPath)
     {
+    // Moves an asset within the project tree after validating source and destination paths.
         if (!std::filesystem::exists(sourcePath) || !std::filesystem::is_regular_file(sourcePath))
             return false;
 
@@ -5210,6 +5243,7 @@ namespace EditorPanels
 
     static bool DeleteAssetPath(const std::filesystem::path& targetPath, bool isFolder)
     {
+    // Deletes an approved asset file or folder and leaves scene/resource references to their existing systems.
         std::string reason;
         if (!CanDeleteAssetPath(targetPath, isFolder, reason))
         {
@@ -5246,6 +5280,7 @@ namespace EditorPanels
 
     static bool CanDeleteAssetPath(const std::filesystem::path& targetPath, bool isFolder, std::string& outReason)
     {
+    // Checks asset-root and project-reference constraints before the browser presents a destructive action.
         outReason.clear();
         if (targetPath.empty() || !std::filesystem::exists(targetPath))
         {

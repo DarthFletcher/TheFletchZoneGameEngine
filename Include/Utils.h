@@ -11,12 +11,15 @@
 namespace Utils {
 
     // ✅ Converts std::wstring to std::string
+    // Converts a UTF-16 Windows string to UTF-8 for logging and file/API boundaries.
     std::string WideStringToString(const std::wstring& wstr);
 
     // ✅ Converts std::string to std::wstring
+    // Converts a UTF-8 string to the UTF-16 representation expected by Windows APIs.
     std::wstring StringToWideString(const std::string& str);
 
     // ✅ Convert HRESULT to readable string
+    // Converts an HRESULT into the system-provided readable error text.
     std::string HrToString(HRESULT hr);
     
     //✅ Convert WideToUTF8 to readable string
@@ -36,9 +39,11 @@ namespace GPUSelection {
     extern Microsoft::WRL::ComPtr<IDXGIAdapter1> selectedGPU;
 
     // ✅ List available GPUs
+    // Enumerates DXGI adapters and refreshes the names presented by the GPU selector.
     void ListAvailableGPUs();
 
     // ✅ Select a GPU by its index
+    // Selects and retains the DXGI adapter at index; invalid indices or factory failures throw.
     Microsoft::WRL::ComPtr<IDXGIAdapter1> SelectGPUByIndex(int index);
 }
 
@@ -49,6 +54,7 @@ const char* D3D12AutoBreadcrumbOpToString(D3D12_AUTO_BREADCRUMB_OP op);
 std::string GetCurrentDateTimeString();
 
 // ✅ Write DRED crash log to file
+// Writes D3D12 device-removal breadcrumbs and page-fault data to a timestamped diagnostic file.
 void WriteDredCrashLogToFile(const D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1* breadcrumbs,
     const D3D12_DRED_PAGE_FAULT_OUTPUT* pageFault);
 
@@ -62,4 +68,5 @@ void WriteDredCrashLogToFile(const D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1*, const D
 void WriteDredCrashLogToFile(const D3D12_DRED_AUTO_BREADCRUMBS_OUTPUT1* breadcrumbs, const D3D12_DRED_PAGE_FAULT_OUTPUT* pageFault);
 
 // Declaration (aka prototype)
+// Queries DRED from a removed device and forwards available diagnostics to the crash-log writer.
 void HandleDredDump(ID3D12Device* device, const std::string& caller = "");

@@ -68,6 +68,7 @@ namespace EditorPanels
 
         static ImTextureID GetTexturePreviewID(const std::string& texturePath)
         {
+            // Loads an asset texture through TextureManager and exposes its GPU SRV for ImGui previews.
             if (texturePath.empty())
                 return 0;
             if (Texture* texture = TextureManager::GetInstance().LoadTexture(texturePath))
@@ -130,6 +131,7 @@ namespace EditorPanels
 
         static ImTextureID GetPrefabThumbnailID(const std::filesystem::path& prefabPath)
         {
+            // Tries prefab-local and shared project image conventions in order to find a preview texture.
             const std::filesystem::path prefabStem = prefabPath.stem().stem();
             const std::filesystem::path prefabDir = prefabPath.parent_path();
             const std::filesystem::path thumbnailCandidates[] =
@@ -169,6 +171,8 @@ namespace EditorPanels
 
         static void PushUndoSnapshot(EditorState& editor)
         {
+            // Captures scene serialization and selection state before a Black Flame scene mutation, avoiding
+            // duplicate snapshots while invalidating redo history.
             SceneHistoryEntry snapshot{};
             snapshot.sceneSnapshot = Scene::SerializeToString();
             snapshot.activeSelectedInstanceId = Scene::GetSelectedInstanceId();
@@ -195,6 +199,7 @@ namespace EditorPanels
 
         static std::string InferPromptFromCommands(const std::vector<BlackFlameCommand>& commands)
         {
+            // Converts the first proposed AI command into concise editor prompt text for the quick-action UI.
             if (commands.empty())
                 return {};
 
@@ -268,6 +273,8 @@ namespace EditorPanels
 
         static std::vector<BlackFlamePromptEntry> BuildDynamicPrompts(const BlackFlameDebugContext& ctx, const Material* selectedMaterial, BlackFlameMode mode, const std::vector<BlackFlameSuggestion>& suggestions)
         {
+            // Builds context-sensitive Black Flame suggestions, scores and deduplicates them, then limits the
+            // result to the small set displayed by the editor panel.
             std::vector<BlackFlamePromptEntry> prompts;
             auto addPrompt = [&](std::string label, std::string prompt, const PromptScoreFactors& factors)
             {
@@ -423,6 +430,7 @@ namespace EditorPanels
 
         static void InvokeBlackFlamePrompt(BlackFlameAI& ai, const std::string& prompt)
         {
+            // Copies a selected suggestion into the prompt workflow, submits it to the AI, and opens its panel.
             if (prompt.empty())
                 return;
 
@@ -862,6 +870,7 @@ namespace EditorPanels
 
         static std::vector<PrefabLibraryEntry> BuildPrefabLibraryEntries(bool applyFilters = true)
         {
+            // Discovers prefab metadata and applies the library's search, category, tag, type, and sort state.
             std::vector<PrefabLibraryEntry> entries;
             for (const auto& prefabPath : EnumeratePrefabAssets())
             {
@@ -1197,6 +1206,7 @@ namespace EditorPanels
 
         static bool ExecuteBlackFlameCommand(const BlackFlameCommand& cmd, BlackFlameAccessLevel currentAccess, BlackFlameExecutionContext& context, bool& accessDenied)
         {
+            // Executes one approved AI command against the editor context while enforcing the current access level.
             accessDenied = false;
             if ((int)cmd.RequiredAccess > (int)currentAccess)
             {

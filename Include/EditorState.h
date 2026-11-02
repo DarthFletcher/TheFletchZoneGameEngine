@@ -66,8 +66,10 @@ struct EditorSelection
     // This is useful for spawning gizmos / debug markers.
     DirectX::XMFLOAT3 position = { 0.0f, 0.0f, 0.0f };
 
+    // Reports whether the editor currently points at a live entity.
     bool hasSelection() const { return entity != nullptr; }
 
+    // Clears the entity and resets the fallback position used by editor markers and gizmos.
     void Clear()
     {
         entity = nullptr;
@@ -97,6 +99,7 @@ struct GizmoInteraction
     // Some drag systems need a "valid hit start"
     bool hasDragStartHit = false;
 
+    // Ends any active gizmo drag and clears its cached hit and starting-transform state.
     void Reset()
     {
         hotAxis = -1;
@@ -205,12 +208,14 @@ struct EditorState
     std::string startupScenePath;
     std::string lastOpenedScenePath;
 
+    // Resets transient gizmo and grab interaction while retaining editor preferences and history.
     void ResetAllInteraction()
     {
         gizmo.Reset();
         grab = TFZGrabState{};
     }
 
+    // Drops snapshot and command history so undo/redo cannot cross a scene or project boundary.
     void ClearHistory()
     {
         undoSceneSnapshots.clear();

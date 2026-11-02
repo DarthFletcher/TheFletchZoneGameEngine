@@ -9,6 +9,7 @@
 
 namespace
 {
+    // Resolves an authoring scene ID to the mutable instance used by editor commands.
     static SceneInstance* FindMutableInstanceById(uint32_t instanceId)
     {
         for (UINT index = 0; index < Scene::GetInstanceCount(); ++index)
@@ -20,6 +21,7 @@ namespace
         return nullptr;
     }
 
+    // Appends a hierarchy subtree once, preserving parent-before-child order for serialization.
     static void AppendInstanceAndDescendants(uint32_t instanceId, std::vector<uint32_t>& outIds)
     {
         if (instanceId == 0)
@@ -32,6 +34,7 @@ namespace
     }
 }
 
+// Executes a command, moves it to undo history, and invalidates redo history on success.
 bool EditorCommandManager::ExecuteCommand(std::unique_ptr<IEditorCommand> command)
 {
     if (!command)
@@ -43,6 +46,7 @@ bool EditorCommandManager::ExecuteCommand(std::unique_ptr<IEditorCommand> comman
     return true;
 }
 
+// Undoes the newest command and moves it to redo history, restoring it if undo fails.
 bool EditorCommandManager::UndoCommand()
 {
     if (m_UndoStack.empty())
@@ -59,6 +63,7 @@ bool EditorCommandManager::UndoCommand()
     return true;
 }
 
+// Re-executes the newest redo command and moves it back to undo history on success.
 bool EditorCommandManager::RedoCommand()
 {
     if (m_RedoStack.empty())
@@ -75,16 +80,19 @@ bool EditorCommandManager::RedoCommand()
     return true;
 }
 
+// Reports whether an executable command is available on the undo stack.
 bool EditorCommandManager::CanUndo() const
 {
     return !m_UndoStack.empty();
 }
 
+// Reports whether an executable command is available on the redo stack.
 bool EditorCommandManager::CanRedo() const
 {
     return !m_RedoStack.empty();
 }
 
+// Returns the current undo command label or the generic fallback.
 const char* EditorCommandManager::GetUndoLabel() const
 {
     if (m_UndoStack.empty())
@@ -92,6 +100,7 @@ const char* EditorCommandManager::GetUndoLabel() const
     return m_UndoStack.back()->GetLabel();
 }
 
+// Returns the current redo command label or the generic fallback.
 const char* EditorCommandManager::GetRedoLabel() const
 {
     if (m_RedoStack.empty())
@@ -99,6 +108,7 @@ const char* EditorCommandManager::GetRedoLabel() const
     return m_RedoStack.back()->GetLabel();
 }
 
+// Discards both command stacks and releases their owned command objects.
 void EditorCommandManager::Clear()
 {
     m_UndoStack.clear();
@@ -112,6 +122,7 @@ RenameSceneInstanceCommand::RenameSceneInstanceCommand(uint32_t instanceId, std:
 {
 }
 
+// Applies the requested name to the captured scene instance.
 bool RenameSceneInstanceCommand::Execute()
 {
     if (m_InstanceId == 0 || m_NewName.empty() || m_OldName == m_NewName)
@@ -119,6 +130,7 @@ bool RenameSceneInstanceCommand::Execute()
     return Scene::RenameInstance(m_InstanceId, m_NewName);
 }
 
+// Restores the previous scene-instance name.
 bool RenameSceneInstanceCommand::Undo()
 {
     if (m_InstanceId == 0 || m_OldName.empty())
@@ -136,6 +148,7 @@ CreateEmptyParentCommand::CreateEmptyParentCommand(std::vector<uint32_t> selecti
 {
 }
 
+// Creates an empty group at the selection center and reparents selected instances while preserving world transforms.
 bool CreateEmptyParentCommand::Execute()
 {
     if (m_SelectionIds.empty())
@@ -178,6 +191,7 @@ bool CreateEmptyParentCommand::Execute()
     return true;
 }
 
+// Restores prior parent/local-transform state, deletes the generated parent, and restores selection.
 bool CreateEmptyParentCommand::Undo()
 {
     if (m_CreatedParentId == 0 || m_PreviousStates.empty())
@@ -202,6 +216,7 @@ UnpackPrefabCommand::UnpackPrefabCommand(std::vector<uint32_t> selectionIds)
 {
 }
 
+// Clears prefab source links on selected instances and descendants while recording links for undo.
 bool UnpackPrefabCommand::Execute()
 {
     if (m_SelectionIds.empty())
@@ -232,6 +247,7 @@ bool UnpackPrefabCommand::Execute()
     return true;
 }
 
+// Restores prefab source links captured by Execute and refreshes render-instance data.
 bool UnpackPrefabCommand::Undo()
 {
     if (m_PreviousStates.empty())
@@ -265,6 +281,7 @@ DuplicateSelectionCommand::DuplicateSelectionCommand(std::vector<uint32_t> selec
 {
 }
 
+// Duplicates the captured selection through Scene and records new IDs for undo.
 bool DuplicateSelectionCommand::Execute()
 {
     if (m_SourceIds.empty())
@@ -276,6 +293,7 @@ bool DuplicateSelectionCommand::Execute()
     return Scene::DuplicateInstances(m_SourceIds, m_CreatedIds);
 }
 
+// Deletes the IDs created by Execute and restores the previous selection.
 bool DuplicateSelectionCommand::Undo()
 {
     if (m_CreatedIds.empty())
@@ -296,6 +314,7 @@ DeleteSelectionCommand::DeleteSelectionCommand(std::vector<uint32_t> selectionId
 {
 }
 
+// Serializes selected subtrees before deleting them so the operation can be undone.
 bool DeleteSelectionCommand::Execute()
 {
     if (m_TargetIds.empty())
@@ -313,6 +332,7 @@ bool DeleteSelectionCommand::Execute()
     return Scene::DeleteInstances(expandedIds);
 }
 
+// Deserializes the saved subtree and restores the previous selection state.
 bool DeleteSelectionCommand::Undo()
 {
     if (m_SerializedData.empty())
@@ -337,6 +357,7 @@ ReparentCommand::ReparentCommand(uint32_t childInstanceId, uint32_t newParentIns
 {
 }
 
+// Validates and applies a hierarchy change, optionally preserving the child's world transform.
 bool ReparentCommand::Execute()
 {
     if (m_ChildInstanceId == 0)
@@ -361,6 +382,7 @@ bool ReparentCommand::Execute()
     return Scene::SetParentInstance(m_ChildInstanceId, m_NewParentInstanceId, m_KeepWorldTransform);
 }
 
+// Restores the child's previous parent/local transform and editor selection.
 bool ReparentCommand::Undo()
 {
     if (m_PreviousStates.empty())

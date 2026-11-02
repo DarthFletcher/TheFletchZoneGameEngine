@@ -24,10 +24,13 @@ public:
         Local
     };
 
+    // Selects translation, rotation, or scale manipulation and resets active drag state when it changes.
     void SetMode(Mode m);
+    // Returns the manipulation mode used by the next viewport update.
     Mode GetMode() const;
     void SetSpace(Space s) { space = s; }
     Space GetSpace() const { return space; }
+    // Switches between world-aligned and instance-local gizmo axes.
     void ToggleSpace() { space = (space == Space::World) ? Space::Local : Space::World; }
     bool IsDragging() const { return dragging; }
     bool HasHoveredHandle() const { return hoveredAxis != -1 || hoveredPlane != -1 || hoveredCenter; }
@@ -35,6 +38,7 @@ public:
     int GetActiveAxis() const { return activeAxis; }
     float GetActiveRotationDegrees() const { return activeRotationDegrees; }
 
+    // Draws the gizmo and applies permitted viewport input to the selected scene instance(s).
     void Update(
         SceneInstance* instance,
         const CameraData& camera,

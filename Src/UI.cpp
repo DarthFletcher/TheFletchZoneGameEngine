@@ -1726,6 +1726,9 @@ namespace UI {
 
     bool LoadSceneAssetFromPath(const std::string& path)
     {
+        // Loads scene data, clears editor selection/history, and updates the project record for the
+        // newly opened asset. Editing-mode runtime entities are cleared so runtime state cannot outlive
+        // the scene data being edited.
         if (path.empty())
             return false;
         if (!Scene::LoadFromFile(path))
@@ -1748,6 +1751,7 @@ namespace UI {
 
     bool SaveCurrentSceneAsset()
     {
+        // Saves to the current scene path, falling back to the Save As dialog for an unsaved scene.
         if (g_CurrentScenePath.empty())
             return SaveSceneAs();
         return SaveSceneWithPath(g_CurrentScenePath);
@@ -1775,6 +1779,8 @@ namespace UI {
 
     bool NewProject()
     {
+        // Creates a project from the selected template, writes its starter scene and project metadata,
+        // then resets project-browser/editor selection state after successful persistence.
         std::string path = g_CurrentProjectPath;
         if (!ShowProjectFileDialog(true, path))
             return false;
@@ -1804,6 +1810,7 @@ namespace UI {
 
     bool OpenProject()
     {
+        // Obtains a project path through the native dialog and loads its project and startup-scene state.
         std::string path = g_CurrentProjectPath;
         if (!ShowProjectFileDialog(false, path))
             return false;
@@ -1815,6 +1822,7 @@ namespace UI {
 
     bool SaveCurrentProject()
     {
+        // Persists the active project, invoking Save As when no project path has been established.
         if (g_CurrentProjectPath.empty())
             return SaveCurrentProjectAs();
         return SaveProjectFileWithPath(g_CurrentProjectPath);
@@ -1916,6 +1924,8 @@ namespace UI {
 
     void DrawEditorShell()
     {
+        // Submits the editor's frame in a fixed order: dock host, panels, overlays, deferred layout,
+        // and startup/debug windows. The ordering keeps dock construction and panel rendering coherent.
         // Reset per-frame flags
         ++g_editorShellFrameCounter;
         g_dockspaceTouchedThisFrame = false;
@@ -2889,6 +2899,8 @@ namespace UI {
 	// 🛋️ Dockspace Host with Menu Bar
     ImGuiID BeginDockSpace()
     {
+        // Creates the full-viewport ImGui host, menu bar, command strip, and remaining dock region.
+        // Layout reset/build requests are deferred so dock nodes are changed outside panel submission.
         g_dockspaceTouchedThisFrame = true;
 
         ImGuiIO& io = ImGui::GetIO();
@@ -2993,6 +3005,7 @@ namespace UI {
 	// 🛋️ Finalize dockspace frame and apply pending layout if needed
     void EndDockSpaceFrame()
     {
+        // Applies a pending preset after all windows have been submitted for the frame.
         if (!g_buildLayoutNextFrame)
             return;
 
@@ -3007,6 +3020,7 @@ namespace UI {
 	// 🔄 Request layout reset on next frame
     void RequestResetLayout()
     {
+        // Schedules the current layout preset to be rebuilt on the next dockspace completion step.
         ConfigurePanelsForLayout(g_layoutPreset);
         g_inspectorDockNodeID = 0;
         g_requestResetLayout = true;
@@ -3015,6 +3029,8 @@ namespace UI {
 	// 🛠️ Draw all editor panels
     void UI::DrawEditorPanels()
     {
+        // Dispatches the core editor panels and any optional material, Black Flame, prompt, or prefab
+        // windows whose workflow state marks them open.
         static bool s_promptHelperWasOpenLastFrame = false;
 
         EditorPanels::DrawAll();
@@ -3045,6 +3061,8 @@ namespace UI {
 
      // 🧭 Main Menu Bar
      void ShowMainMenu() {
+         // Builds File, editor, layout, and diagnostics menus that mutate UI/project/editor state through
+         // the existing scene, project, GPU-selection, and panel workflows.
          static bool vsyncEnabled = true;
          static int selectedGPUIndex = 0;
          static bool openAbout = false;

@@ -20,6 +20,7 @@ using Microsoft::WRL::ComPtr;
 // 🔧 Ensure ImGui style alpha is within valid range [0.0, 1.0]
 void SanitizeImGuiStyleAlpha()
 {
+    // Keeps the global ImGui style alpha valid before rendering; a missing context is reported and ignored.
     if (!ImGui::GetCurrentContext())
     {
         Logger::Log(LogLevel::Warning, "⚠️ SanitizeImGuiStyleAlpha() called with NULL ImGui context.");
@@ -38,6 +39,8 @@ void SanitizeImGuiStyleAlpha()
 // 🖼️ Load a texture from file and return it as an ImTextureID
 static ImTextureID LoadTextureFromFile(const char* filename)
 {
+    // Decodes an image, uploads it through the engine's DirectX 12 command list, and returns an SRV handle
+    // represented as ImTextureID. The resource is submitted in pixel-shader-readable state for ImGui.
     if (!filename) {
         Logger::Log(LogLevel::Error, "❌ Null filename passed to LoadTextureFromFile.");
         return 0;
@@ -134,6 +137,7 @@ static ImTextureID LoadTextureFromFile(const char* filename)
 // Public ImGuiUtils functions
 ImTextureID ImGuiUtils::LoadTextureFromFile(const char* filename)
 {
+    // Exposes the file loader while keeping its DirectX 12 upload implementation private to this source file.
     return ::LoadTextureFromFile(filename);
 }
 
@@ -144,6 +148,7 @@ unsigned char* ImGuiUtils::LoadImageFromFile(
     int* outHeight,
     int* outChannels)
 {
+    // Decodes the file into caller-owned RGBA CPU memory without touching the GPU.
     if (!filename)
         return nullptr;
 
@@ -154,6 +159,7 @@ unsigned char* ImGuiUtils::LoadImageFromFile(
 // Free image data loaded with LoadImageFromFile
 void ImGuiUtils::FreeCPUImage(unsigned char* data)
 {
+    // Releases CPU pixels allocated by LoadImageFromFile through stb_image's matching deallocator.
     if (data)
         stbi_image_free(data);
 }
@@ -161,6 +167,7 @@ void ImGuiUtils::FreeCPUImage(unsigned char* data)
 // Load image from file into CPU memory (wrapper with logging)
 unsigned char* ImGuiUtils::LoadImageCPU(const char* filename, int& width, int& height, int& channels)
 {
+    // Loads a CPU image and reports dimensions; stb_image output is normalized to four RGBA channels.
     // stb_image always outputs 4 channels (RGBA)
     unsigned char* data = stbi_load(filename, &width, &height, &channels, 4);
 
@@ -181,6 +188,7 @@ unsigned char* ImGuiUtils::LoadImageCPU(const char* filename, int& width, int& h
 // Free image data loaded with LoadImageCPU
 void ImGuiUtils::FreeImageCPU(unsigned char* data)
 {
+    // Releases CPU pixels returned by LoadImageCPU.
     if (data)
         stbi_image_free(data);
 }
@@ -195,6 +203,7 @@ ImTextureID ImGuiUtils::CreateTextureFromMemory(
     int height,
     int channels)
 {
+    // Creates and uploads a one-shot DirectX 12 texture from caller-provided pixels, returning its ImGui SRV.
     // ==========================================================
     // 0. Validate CPU data
     // ==========================================================
