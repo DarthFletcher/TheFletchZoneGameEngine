@@ -2314,30 +2314,11 @@ namespace EditorPanels
 
                 ImGui::Separator();
                 ImGui::TextUnformatted("Font Atlas Diagnostics");
-                static FontAtlas diagnosticFontAtlas;
-                static bool fontAtlasCpuValid = false;
-                static bool fontAtlasGpuValid = false;
-                static std::string fontAtlasValidationError;
-                if (ImGui::Button("Generate / Validate Font Atlas##Diagnostics"))
-                {
-                    if (diagnosticFontAtlas.GetFontPath().empty())
-                    {
-                        fontAtlasCpuValid = diagnosticFontAtlas.Generate("Assets/Fonts/Roboto-Medium.ttf", 32.0f);
-                        if (!fontAtlasCpuValid)
-                            fontAtlasValidationError = "CPU atlas generation failed.";
-                    }
+                if (ImGui::Button("Generate / Validate Font Atlas##Diagnostics") && !gfx.IsDiagnosticTextInitialized())
+                    gfx.RequestDiagnosticTextInitialization();
 
-                    if (fontAtlasCpuValid)
-                    {
-                        fontAtlasCpuValid = diagnosticFontAtlas.ValidateAscii(fontAtlasValidationError);
-                        if (fontAtlasCpuValid)
-                            fontAtlasGpuValid = diagnosticFontAtlas.UploadGpu();
-                    }
-                    else
-                    {
-                        fontAtlasGpuValid = false;
-                    }
-                }
+                const FontAtlas& diagnosticFontAtlas = gfx.GetDiagnosticFontAtlas();
+                const TextPipeline& diagnosticTextPipeline = gfx.GetDiagnosticTextPipeline();
                 ImGui::Text("Font: %s", diagnosticFontAtlas.GetFontPath().empty() ? "<not generated>" : diagnosticFontAtlas.GetFontPath().c_str());
                 if (!diagnosticFontAtlas.GetFontPath().empty())
                 {
@@ -2348,24 +2329,22 @@ namespace EditorPanels
                         ImGui::Text("Glyph A: size=%dx%d bearing=(%.2f,%.2f) advance=%.2f UV=(%.3f,%.3f)-(%.3f,%.3f)",
                             glyph->width, glyph->height, glyph->bearingX, glyph->bearingY, glyph->advanceX,
                             glyph->uv.x, glyph->uv.y, glyph->uv.z, glyph->uv.w);
-                    ImGui::Text("CPU validation: %s", fontAtlasCpuValid ? "PASS" : "FAIL");
-                    ImGui::Text("GPU upload/SRV: %s", fontAtlasGpuValid ? "PASS" : "FAIL");
-                    if (fontAtlasGpuValid)
+                    ImGui::Text("GPU upload/SRV: %s", diagnosticFontAtlas.IsGpuUploaded() ? "PASS" : "FAIL");
+                    if (diagnosticFontAtlas.IsGpuUploaded())
                         ImGui::Text("SRV descriptor index: %u", diagnosticFontAtlas.GetDescriptor().index);
-                    if (!fontAtlasValidationError.empty())
-                        ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "%s", fontAtlasValidationError.c_str());
                 }
 
-                static TextPipeline diagnosticTextPipeline;
-                if (ImGui::Button("Initialize Text Pipeline##Diagnostics") && !diagnosticTextPipeline.IsInitializedFor(gfx.GetDevice()))
-                    diagnosticTextPipeline.Initialize(gfx.GetDevice());
                 ImGui::Text("Text VS: %s", diagnosticTextPipeline.IsVertexShaderReady() ? "PASS" : "NOT INITIALIZED");
                 ImGui::Text("Text PS: %s", diagnosticTextPipeline.IsPixelShaderReady() ? "PASS" : "NOT INITIALIZED");
                 ImGui::Text("Text Root Signature: %s", diagnosticTextPipeline.IsRootSignatureReady() ? "PASS" : "NOT INITIALIZED");
                 ImGui::Text("Text PSO: %s", diagnosticTextPipeline.IsPipelineStateReady() ? "PASS" : "NOT INITIALIZED");
                 ImGui::Text("Text Depth: disabled, depth writes disabled");
-                if (!diagnosticTextPipeline.GetLastError().empty())
-                    ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "%s", diagnosticTextPipeline.GetLastError().c_str());
+                if (!gfx.GetDiagnosticTextError().empty())
+                    ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "%s", gfx.GetDiagnosticTextError().c_str());
+
+                bool renderTestText = gfx.IsDiagnosticTextEnabled();
+                if (ImGui::Checkbox("Render Test Text##Diagnostics", &renderTestText))
+                    gfx.SetDiagnosticTextEnabled(renderTestText && gfx.IsDiagnosticTextInitialized());
 
                 ImGui::Separator();
 

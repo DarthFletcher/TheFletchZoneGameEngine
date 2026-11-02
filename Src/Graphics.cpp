@@ -1149,6 +1149,12 @@ void Graphics::Shutdown()
 
     FlushGPU();
 
+    // TextRenderer owns atlas descriptors and per-frame upload buffers; release them only after
+    // the queue has drained so no submitted Scene View draw can reference their resources.
+    diagnosticText.Release();
+    diagnosticTextEnabled = false;
+    diagnosticTextInitializationRequested = false;
+
     blackFlameCardTexture = nullptr;
     TextureManager::GetInstance().Shutdown();
 
@@ -2014,6 +2020,23 @@ void Graphics::BeginFrame(HWND hWnd)
         return;
     }
 
+    if (diagnosticText.IsInitialized() && !diagnosticText.IsInitializedFor(device.Get()))
+    {
+        diagnosticText.Release();
+        diagnosticTextEnabled = false;
+    }
+
+    if (diagnosticTextInitializationRequested)
+    {
+        diagnosticTextInitializationRequested = false;
+        const bool initialized = diagnosticText.Initialize(device.Get(), "Assets/Fonts/Roboto-Medium.ttf", 32.0f);
+        diagnosticTextEnabled = false;
+        if (!initialized)
+            Logger::Log(LogLevel::Error, diagnosticText.GetLastError(), "TextRenderer");
+    }
+    if (diagnosticText.IsInitializedFor(device.Get()) && !diagnosticText.Prepare(currentBackBufferIndex))
+        Logger::Log(LogLevel::Error, diagnosticText.GetLastError(), "TextRenderer");
+
     commandListOpen = true;
 
     // PIX: frame scope marker
@@ -2441,6 +2464,13 @@ namespace
 ID3D12Device* Graphics::GetDevice() const
 {
     return device.Get();
+}
+
+void Graphics::RequestDiagnosticTextInitialization()
+{
+    // The Diagnostics panel can run while the main command list is recording, so defer
+    // atlas/pipeline and upload-buffer creation until the next synchronized frame start.
+    diagnosticTextInitializationRequested = true;
 }
 
 //====================================
@@ -3262,6 +3292,9 @@ void Graphics::RenderSceneToTarget()
     sceneCtx.camera = &camera;
 
     Scene::Render(sceneCtx);
+
+    if (diagnosticTextEnabled && diagnosticText.IsInitializedFor(device.Get()))
+        diagnosticText.Draw(commandList.Get(), currentBackBufferIndex, sceneRTWidth, sceneRTHeight);
 
     transitionResource(sceneRenderTarget.Get(), sceneRTState, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }

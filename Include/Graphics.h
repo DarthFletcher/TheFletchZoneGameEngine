@@ -31,6 +31,7 @@
 // Phase 4A: engine-owned mesh container
 #include "Mesh.h"
 #include "DescriptorAllocator.h"
+#include "TextRenderer.h"
 
 // Phase 3A: scene render scaffolding (logs only).
 #include "Scene.h"
@@ -235,6 +236,21 @@ public:
 
     static D3D12_CPU_DESCRIPTOR_HANDLE AllocateSRV();
     static DescriptorAllocation AllocateSRVPair();
+
+    // Queues creation of the diagnostic text resources for the next safe frame boundary.
+    void RequestDiagnosticTextInitialization();
+    // Enables or disables the fixed diagnostic text draw in the Scene View.
+    void SetDiagnosticTextEnabled(bool enabled) { diagnosticTextEnabled = enabled; }
+    // Reports whether the diagnostic text draw is enabled.
+    bool IsDiagnosticTextEnabled() const { return diagnosticTextEnabled; }
+    // Reports whether the diagnostic text renderer has completed initialization.
+    bool IsDiagnosticTextInitialized() const { return diagnosticText.IsInitialized(); }
+    // Returns the diagnostic text renderer's latest initialization error.
+    const std::string& GetDiagnosticTextError() const { return diagnosticText.GetLastError(); }
+    // Returns the diagnostic text font atlas for diagnostics-panel inspection.
+    const FontAtlas& GetDiagnosticFontAtlas() const { return diagnosticText.GetFontAtlas(); }
+    // Returns the diagnostic text pipeline for diagnostics-panel inspection.
+    const TextPipeline& GetDiagnosticTextPipeline() const { return diagnosticText.GetPipeline(); }
 
     // Returns a mutable reference to the Graphics-owned ImGui SRV heap ComPtr.
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>& GetImguiHeap() { return imguiHeap; }
@@ -617,6 +633,10 @@ private:
     Microsoft::WRL::ComPtr<ID3D12Resource> sceneAxesVB;
     D3D12_VERTEX_BUFFER_VIEW sceneAxesVBV = {};
     UINT sceneAxesVertexCount = 0;
+
+    TextRenderer diagnosticText;
+    bool diagnosticTextInitializationRequested = false;
+    bool diagnosticTextEnabled = false;
 
     struct alignas(256) BlackFlameFxCBData
     {

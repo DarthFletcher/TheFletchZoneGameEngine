@@ -204,6 +204,7 @@
     <ClInclude Include="Include\SplashWindow.h" />
     <ClInclude Include="include\targetver.h" />
     <ClInclude Include="Include\TextPipeline.h" />
+    <ClInclude Include="Include\TextRenderer.h" />
     <ClInclude Include="include\TheFletchZoneGameEngine.h" />
     <ClInclude Include="include\Timer.h" />
     <ClInclude Include="include\UI.h" />
@@ -265,6 +266,7 @@
     <ClCompile Include="src\SplashScreen.cpp" />
     <ClCompile Include="Src\SplashWindow.cpp" />
     <ClCompile Include="Src\TextPipeline.cpp" />
+    <ClCompile Include="Src\TextRenderer.cpp" />
     <ClCompile Include="src\Timer.cpp" />
     <ClCompile Include="src\UI.cpp" />
     <ClCompile Include="src\Utils.cpp" />
