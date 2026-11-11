@@ -59,10 +59,22 @@ bool TextRenderer::Initialize(ID3D12Device* device, const std::string& fontPath,
         return false;
     }
 
-    if (!atlas_.Generate(fontPath, pixelSize) || !atlas_.ValidateAscii(lastError_) || !atlas_.UploadGpu())
+    if (!atlas_.Generate(fontPath, pixelSize))
+    {
+        lastError_ = "Font atlas generation failed; see FontAtlas diagnostics.";
+        Release();
+        return false;
+    }
+    if (!atlas_.ValidateAscii(lastError_))
     {
         if (lastError_.empty())
-            lastError_ = "Font atlas initialization failed.";
+            lastError_ = "Font atlas validation failed.";
+        Release();
+        return false;
+    }
+    if (!atlas_.UploadGpu())
+    {
+        lastError_ = "Font atlas GPU upload failed; see FontAtlas diagnostics.";
         Release();
         return false;
     }
@@ -112,6 +124,7 @@ void TextRenderer::Release()
 
     vertices_.clear();
     worldVertices_.clear();
+    worldLabelBatches_.clear();
     text_.clear();
     atlas_.ReleaseGpu();
     pipeline_.Release();
@@ -184,6 +197,31 @@ bool TextRenderer::SetWorldText(const std::string& text, const XMFLOAT4& color)
     if (!initialized_)
         return false;
     return BuildGlyphGeometry(text, color, worldVertices_);
+}
+
+// Rebuilds one CPU vertex batch for persistent labels without allocating GPU resources per label.
+bool TextRenderer::SetWorldLabels(const std::vector<WorldTextInstance>& labels)
+{
+    worldVertices_.clear();
+    worldLabelBatches_.clear();
+    for (const WorldTextInstance& label : labels)
+    {
+        if (label.text.empty() || label.worldScale <= 0.0f)
+            continue;
+
+        std::vector<TextVertex> geometry;
+        if (!BuildGlyphGeometry(label.text, label.color, geometry))
+            return false;
+
+        WorldLabelBatch batch{};
+        batch.firstVertex = worldVertices_.size();
+        batch.vertexCount = geometry.size();
+        batch.worldPosition = label.worldPosition;
+        batch.worldScale = label.worldScale;
+        worldVertices_.insert(worldVertices_.end(), geometry.begin(), geometry.end());
+        worldLabelBatches_.push_back(batch);
+    }
+    return true;
 }
 
 bool TextRenderer::EnsureFrameCapacity(UINT frameIndex, size_t requiredVertices)
@@ -369,6 +407,53 @@ void TextRenderer::DrawWorld(ID3D12GraphicsCommandList* commandList, UINT frameI
         XMStoreFloat3(&frame.mappedWorldVertices[i].position, world);
         frame.mappedWorldVertices[i].uv = source.uv;
         frame.mappedWorldVertices[i].color = source.color;
+    }
+
+    const XMMATRIX projection = XMLoadFloat4x4(&camera.proj);
+    XMStoreFloat4x4(&frame.mappedWorldTransform->worldViewProjection, XMMatrixTranspose(view * projection));
+    *frame.mappedWorldStyle = {};
+    frame.mappedWorldStyle->color = { 1.0f, 1.0f, 1.0f, 1.0f };
+    frame.mappedWorldStyle->opacity = 1.0f;
+
+    commandList->SetGraphicsRootSignature(pipeline_.GetRootSignature());
+    commandList->SetPipelineState(pipeline_.GetWorldPipelineState());
+    commandList->SetGraphicsRootConstantBufferView(0, frame.worldTransformGpuAddress);
+    commandList->SetGraphicsRootConstantBufferView(1, frame.worldStyleGpuAddress);
+    commandList->SetGraphicsRootDescriptorTable(2, atlas_.GetDescriptor().gpu);
+    commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    commandList->IASetVertexBuffers(0, 1, &frame.worldVertexView);
+    commandList->DrawInstanced(static_cast<UINT>(worldVertices_.size()), 1, 0, 0);
+}
+
+// Transforms every persistent label into the shared frame upload buffer and submits one draw.
+void TextRenderer::DrawWorldLabels(ID3D12GraphicsCommandList* commandList, UINT frameIndex, const CameraData& camera) const
+{
+    if (!initialized_ || !commandList || frameIndex >= kFrameCount || worldLabelBatches_.empty())
+        return;
+
+    const FrameResources& frame = frames_[frameIndex];
+    if (!frame.mappedWorldVertices || !frame.mappedWorldTransform || !frame.mappedWorldStyle ||
+        worldVertices_.size() > frame.vertexCapacity || !pipeline_.GetWorldPipelineState())
+        return;
+
+    const XMMATRIX view = XMLoadFloat4x4(&camera.view);
+    const XMMATRIX inverseView = XMMatrixInverse(nullptr, view);
+    const XMVECTOR cameraRight = XMVector3Normalize(XMVector3TransformNormal(XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f), inverseView));
+    const XMVECTOR cameraUp = XMVector3Normalize(XMVector3TransformNormal(XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f), inverseView));
+
+    for (const WorldLabelBatch& batch : worldLabelBatches_)
+    {
+        const XMVECTOR anchor = XMLoadFloat3(&batch.worldPosition);
+        for (size_t i = 0; i < batch.vertexCount; ++i)
+        {
+            const TextVertex& source = worldVertices_[batch.firstVertex + i];
+            const XMVECTOR world = anchor + cameraRight * (source.position.x * batch.worldScale) -
+                cameraUp * (source.position.y * batch.worldScale);
+            TextVertex& destination = frame.mappedWorldVertices[batch.firstVertex + i];
+            XMStoreFloat3(&destination.position, world);
+            destination.uv = source.uv;
+            destination.color = source.color;
+        }
     }
 
     const XMMATRIX projection = XMLoadFloat4x4(&camera.proj);

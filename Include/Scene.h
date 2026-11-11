@@ -79,6 +79,17 @@ struct CameraComponent
     float farClip = 100.0f;
 };
 
+// Scene-owned editable text rendered as a camera-facing world-space label.
+struct WorldLabel
+{
+    bool enabled = false;
+    std::string text = "New Label";
+    DirectX::XMFLOAT4 color{ 0.0f, 1.0f, 1.0f, 1.0f };
+    float worldScale = 0.02f;
+    DirectX::XMFLOAT3 localOffset{ 0.0f, 1.5f, 0.0f };
+    bool visible = true;
+};
+
 struct SceneInstance
 {
     uint32_t instanceId = 0;
@@ -95,6 +106,7 @@ struct SceneInstance
     ScenePrimitive primitive = ScenePrimitive::Cube;
     VaultType vaultType = VaultType::None;
     CameraComponent camera;
+    WorldLabel worldLabel;
 };
 
 struct SceneStats

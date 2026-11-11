@@ -14,6 +14,14 @@
 class TextRenderer
 {
 public:
+    struct WorldTextInstance
+    {
+        std::string text;
+        DirectX::XMFLOAT4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
+        DirectX::XMFLOAT3 worldPosition{};
+        float worldScale = 0.02f;
+    };
+
     // Creates the font atlas, text pipeline, and per-back-buffer upload resources.
     bool Initialize(ID3D12Device* device, const std::string& fontPath, float pixelSize);
     // Releases text resources after the caller has synchronized the graphics queue.
@@ -23,6 +31,8 @@ public:
     bool SetText(const std::string& text);
     // Builds a second CPU glyph batch for a camera-facing world-space label.
     bool SetWorldText(const std::string& text, const DirectX::XMFLOAT4& color);
+    // Rebuilds one CPU world-label batch; GPU resources remain shared and frame-safe.
+    bool SetWorldLabels(const std::vector<WorldTextInstance>& labels);
     // Grows only the upload buffer for the completed frame slot when the text needs more vertices.
     bool Prepare(UINT frameIndex);
     // Records one screen-aligned text draw into the active scene render pass.
@@ -30,6 +40,8 @@ public:
     // Records the world batch using the supplied Scene View camera and fixed world anchor.
     void DrawWorld(ID3D12GraphicsCommandList* commandList, UINT frameIndex, const CameraData& camera,
         const DirectX::XMFLOAT3& worldPosition, float worldScale) const;
+    // Records all persistent labels as one camera-facing world-space draw.
+    void DrawWorldLabels(ID3D12GraphicsCommandList* commandList, UINT frameIndex, const CameraData& camera) const;
 
     bool IsInitialized() const { return initialized_; }
     bool IsInitializedFor(ID3D12Device* device) const { return initialized_ && device_ == device; }
@@ -65,6 +77,14 @@ private:
         D3D12_GPU_VIRTUAL_ADDRESS worldStyleGpuAddress = 0;
     };
 
+    struct WorldLabelBatch
+    {
+        size_t firstVertex = 0;
+        size_t vertexCount = 0;
+        DirectX::XMFLOAT3 worldPosition{};
+        float worldScale = 0.02f;
+    };
+
     bool EnsureFrameCapacity(UINT frameIndex, size_t requiredVertices);
     static size_t NextCapacity(size_t requiredVertices);
     static D3D12_RESOURCE_DESC MakeBufferDescription(UINT64 size);
@@ -76,6 +96,7 @@ private:
     FrameResources frames_[3]{};
     std::vector<TextVertex> vertices_;
     std::vector<TextVertex> worldVertices_;
+    std::vector<WorldLabelBatch> worldLabelBatches_;
     std::string text_;
     std::string lastError_;
     bool initialized_ = false;

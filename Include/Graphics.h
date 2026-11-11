@@ -239,6 +239,8 @@ public:
 
     // Queues creation of the diagnostic text resources for the next safe frame boundary.
     void RequestDiagnosticTextInitialization();
+    // Rebuilds the frame's scene-owned world-label batch before GPU resources are prepared.
+    void PrepareWorldLabels();
     // Enables or disables the fixed diagnostic text draw in the Scene View.
     void SetDiagnosticTextEnabled(bool enabled) { diagnosticTextEnabled = enabled; }
     // Reports whether the diagnostic text draw is enabled.

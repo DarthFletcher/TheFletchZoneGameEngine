@@ -133,6 +133,7 @@ static bool SceneDiag_ShouldLog(std::chrono::milliseconds interval = std::chrono
         g_SceneDiag_Last = now;
         return true;
     }
+
     return false;
 }
 
@@ -1211,6 +1212,41 @@ void Graphics::Shutdown()
 #endif
 }
 
+// Collects stable-ID scene labels before TextRenderer::Prepare so any required upload-buffer growth
+// occurs at the synchronized frame boundary rather than while a render pass is recording.
+void Graphics::PrepareWorldLabels()
+{
+    std::vector<TextRenderer::WorldTextInstance> labels;
+    labels.reserve(Scene::GetInstances().size() + 1u);
+    for (const SceneInstance& instance : Scene::GetInstances())
+    {
+        const WorldLabel& label = instance.worldLabel;
+        if (!label.enabled || !label.visible || label.text.empty() || !Scene::IsInstanceActiveInHierarchy(instance.instanceId))
+            continue;
+
+        DirectX::XMFLOAT4X4 world{};
+        if (!Scene::TryGetInstanceWorldMatrix(instance.instanceId, world))
+            continue;
+
+        const DirectX::XMVECTOR localOffset = DirectX::XMLoadFloat3(&label.localOffset);
+        const DirectX::XMVECTOR worldPosition = DirectX::XMVector3TransformCoord(
+            localOffset, DirectX::XMLoadFloat4x4(&world));
+
+        TextRenderer::WorldTextInstance drawLabel{};
+        drawLabel.text = label.text;
+        drawLabel.color = label.color;
+        drawLabel.worldScale = label.worldScale;
+        DirectX::XMStoreFloat3(&drawLabel.worldPosition, worldPosition);
+        labels.push_back(std::move(drawLabel));
+    }
+
+    if (diagnosticWorldTextEnabled)
+        labels.push_back({ "WORLD TEXT TEST", { 0.35f, 0.90f, 1.0f, 1.0f }, { 0.0f, 1.5f, 0.0f }, 0.02f });
+
+    if (!diagnosticText.SetWorldLabels(labels))
+        Logger::Log(LogLevel::Error, diagnosticText.GetLastError(), "TextRenderer");
+}
+
 //=================================
 // List Available GPUs
 //=================================
@@ -2038,6 +2074,8 @@ void Graphics::BeginFrame(HWND hWnd)
         if (!initialized)
             Logger::Log(LogLevel::Error, diagnosticText.GetLastError(), "TextRenderer");
     }
+    if (diagnosticText.IsInitializedFor(device.Get()))
+        PrepareWorldLabels();
     if (diagnosticText.IsInitializedFor(device.Get()) && !diagnosticText.Prepare(currentBackBufferIndex))
         Logger::Log(LogLevel::Error, diagnosticText.GetLastError(), "TextRenderer");
 
@@ -3299,8 +3337,8 @@ void Graphics::RenderSceneToTarget()
 
     if (diagnosticTextEnabled && diagnosticText.IsInitializedFor(device.Get()))
         diagnosticText.Draw(commandList.Get(), currentBackBufferIndex, sceneRTWidth, sceneRTHeight);
-    if (diagnosticWorldTextEnabled && diagnosticText.IsInitializedFor(device.Get()))
-        diagnosticText.DrawWorld(commandList.Get(), currentBackBufferIndex, camera, { 0.0f, 1.5f, 0.0f }, 0.02f);
+    if (diagnosticText.IsInitializedFor(device.Get()))
+        diagnosticText.DrawWorldLabels(commandList.Get(), currentBackBufferIndex, camera);
 
     transitionResource(sceneRenderTarget.Get(), sceneRTState, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }

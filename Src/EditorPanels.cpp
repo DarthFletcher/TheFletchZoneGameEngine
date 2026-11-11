@@ -67,6 +67,8 @@ namespace EditorPanels
     static char g_AssetRenameBuffer[128] = {};
     static char g_MaterialRenameBuffer[128] = {};
     static char g_SceneInstanceRenameBuffer[128] = {};
+    static char g_WorldLabelTextBuffer[256] = {};
+    static uint32_t g_WorldLabelTextInstanceId = 0;
     static std::filesystem::path g_AssetCurrentFolder = std::filesystem::path("Assets");
     static std::filesystem::path g_PendingFolderRenamePath;
     static std::filesystem::path g_PendingSceneRenamePath;
@@ -3083,6 +3085,11 @@ namespace EditorPanels
 
                     char nameBuffer[128] = {};
                     strncpy_s(nameBuffer, selected->name.c_str(), sizeof(nameBuffer) - 1);
+                    if (g_WorldLabelTextInstanceId != selected->instanceId)
+                    {
+                        strncpy_s(g_WorldLabelTextBuffer, selected->worldLabel.text.c_str(), sizeof(g_WorldLabelTextBuffer) - 1);
+                        g_WorldLabelTextInstanceId = selected->instanceId;
+                    }
 
                     PrefabOverrideState prefabOverrides{};
                     const bool hasPrefabOverrideState = !selected->prefabSourcePath.empty() &&
@@ -3315,6 +3322,59 @@ namespace EditorPanels
                         PushUndoSnapshot(editor);
                         selected->visible = visible;
                     }
+
+                    ImGui::Separator();
+                    ImGui::TextUnformatted("World Label");
+                    const WorldLabel previousWorldLabel = selected->worldLabel;
+                    auto pushWorldLabelUndo = [&]()
+                    {
+                        const WorldLabel currentWorldLabel = selected->worldLabel;
+                        selected->worldLabel = previousWorldLabel;
+                        PushUndoSnapshot(editor);
+                        selected->worldLabel = currentWorldLabel;
+                    };
+                    bool labelEnabled = selected->worldLabel.enabled;
+                    if (ImGui::Checkbox("Enabled##WorldLabel", &labelEnabled))
+                    {
+                        pushWorldLabelUndo();
+                        selected->worldLabel.enabled = labelEnabled;
+                    }
+                    ImGui::BeginDisabled(!selected->worldLabel.enabled);
+                    const bool labelTextChanged = ImGui::InputText("Text##WorldLabel", g_WorldLabelTextBuffer, IM_ARRAYSIZE(g_WorldLabelTextBuffer));
+                    const bool labelTextActivated = ImGui::IsItemActivated();
+                    if (labelTextActivated)
+                        pushWorldLabelUndo();
+                    if (labelTextChanged)
+                        selected->worldLabel.text = g_WorldLabelTextBuffer;
+                    ImVec4 labelColor = ImVec4(
+                        selected->worldLabel.color.x, selected->worldLabel.color.y,
+                        selected->worldLabel.color.z, selected->worldLabel.color.w);
+                    if (ImGui::ColorEdit4("Color##WorldLabel", &labelColor.x))
+                    {
+                        if (ImGui::IsItemActivated())
+                            pushWorldLabelUndo();
+                        selected->worldLabel.color = { labelColor.x, labelColor.y, labelColor.z, labelColor.w };
+                    }
+                    float labelScale = selected->worldLabel.worldScale;
+                    if (DrawTickFloat("World Scale", labelScale, 0.001f, 1.0f, 0.001f, "%.3f"))
+                    {
+                        if (ImGui::IsItemActivated())
+                            pushWorldLabelUndo();
+                        selected->worldLabel.worldScale = (std::max)(0.001f, labelScale);
+                    }
+                    DirectX::XMFLOAT3 labelOffset = selected->worldLabel.localOffset;
+                    if (DrawTickFloat3("Local Offset", labelOffset, 0.05f, -10000.0f, 10000.0f))
+                    {
+                        pushWorldLabelUndo();
+                        selected->worldLabel.localOffset = labelOffset;
+                    }
+                    bool labelVisible = selected->worldLabel.visible;
+                    if (ImGui::Checkbox("Visible##WorldLabel", &labelVisible))
+                    {
+                        pushWorldLabelUndo();
+                        selected->worldLabel.visible = labelVisible;
+                    }
+                    ImGui::EndDisabled();
 
                     ImGui::Separator();
                     ImGui::TextUnformatted("Gameplay");

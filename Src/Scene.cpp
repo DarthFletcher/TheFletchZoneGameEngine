@@ -1360,7 +1360,14 @@ namespace
             const size_t begin = content.find_first_of("-0123456789", colon);
             if (begin == std::string::npos) return false;
             const size_t end = content.find_first_not_of("-+.0123456789eE", begin);
-            outValue = std::stof(content.substr(begin, end - begin));
+            try
+            {
+                outValue = std::stof(content.substr(begin, end - begin));
+            }
+            catch (...)
+            {
+                return false;
+            }
             return true;
         };
         auto readBool = [&](const std::string& key, bool& outValue) -> bool
@@ -1406,6 +1413,19 @@ namespace
             stream >> outValue.x >> outValue.y >> outValue.z;
             return !stream.fail();
         };
+        auto readVector4 = [&](const std::string& key, DirectX::XMFLOAT4& outValue) -> bool
+        {
+            const size_t keyPos = content.find(key);
+            if (keyPos == std::string::npos) return false;
+            const size_t open = content.find('[', keyPos);
+            const size_t close = content.find(']', open);
+            if (open == std::string::npos || close == std::string::npos) return false;
+            std::string values = content.substr(open + 1, close - open - 1);
+            std::replace(values.begin(), values.end(), ',', ' ');
+            std::istringstream stream(values);
+            stream >> outValue.x >> outValue.y >> outValue.z >> outValue.w;
+            return !stream.fail();
+        };
 
         float idValue = 0.0f;
         float parentValue = 0.0f;
@@ -1433,6 +1453,12 @@ namespace
         readNumber("\"cameraFovY\"", outInstance.camera.fovY);
         readNumber("\"cameraNearClip\"", outInstance.camera.nearClip);
         readNumber("\"cameraFarClip\"", outInstance.camera.farClip);
+        readBool("\"worldLabelEnabled\"", outInstance.worldLabel.enabled);
+        readString("\"worldLabelText\"", outInstance.worldLabel.text);
+        readVector4("\"worldLabelColor\"", outInstance.worldLabel.color);
+        readNumber("\"worldLabelScale\"", outInstance.worldLabel.worldScale);
+        readVector3("\"worldLabelOffset\"", outInstance.worldLabel.localOffset);
+        readBool("\"worldLabelVisible\"", outInstance.worldLabel.visible);
 
         outInstance.instanceId = static_cast<uint32_t>(idValue);
         outInstance.parentInstanceId = static_cast<uint32_t>(parentValue);
@@ -1945,7 +1971,13 @@ namespace
         out << indent << "  \"cameraMain\": " << (instance.camera.isMain ? "true" : "false") << ",\n";
         out << indent << "  \"cameraFovY\": " << instance.camera.fovY << ",\n";
         out << indent << "  \"cameraNearClip\": " << instance.camera.nearClip << ",\n";
-        out << indent << "  \"cameraFarClip\": " << instance.camera.farClip << "\n";
+        out << indent << "  \"cameraFarClip\": " << instance.camera.farClip << ",\n";
+        out << indent << "  \"worldLabelEnabled\": " << (instance.worldLabel.enabled ? "true" : "false") << ",\n";
+        out << indent << "  \"worldLabelText\": \"" << EscapeJsonString(instance.worldLabel.text) << "\",\n";
+        out << indent << "  \"worldLabelColor\": [" << instance.worldLabel.color.x << ", " << instance.worldLabel.color.y << ", " << instance.worldLabel.color.z << ", " << instance.worldLabel.color.w << "],\n";
+        out << indent << "  \"worldLabelScale\": " << instance.worldLabel.worldScale << ",\n";
+        out << indent << "  \"worldLabelOffset\": [" << instance.worldLabel.localOffset.x << ", " << instance.worldLabel.localOffset.y << ", " << instance.worldLabel.localOffset.z << "],\n";
+        out << indent << "  \"worldLabelVisible\": " << (instance.worldLabel.visible ? "true" : "false") << "\n";
         out << indent << "}";
     }
 
@@ -4213,7 +4245,13 @@ std::string Scene::SerializeToString()
         out << "      \"cameraMain\": " << (inst.camera.isMain ? "true" : "false") << ",\n";
         out << "      \"cameraFovY\": " << inst.camera.fovY << ",\n";
         out << "      \"cameraNearClip\": " << inst.camera.nearClip << ",\n";
-        out << "      \"cameraFarClip\": " << inst.camera.farClip << "\n";
+        out << "      \"cameraFarClip\": " << inst.camera.farClip << ",\n";
+        out << "      \"worldLabelEnabled\": " << (inst.worldLabel.enabled ? "true" : "false") << ",\n";
+        out << "      \"worldLabelText\": \"" << EscapeJsonString(inst.worldLabel.text) << "\",\n";
+        out << "      \"worldLabelColor\": [" << inst.worldLabel.color.x << ", " << inst.worldLabel.color.y << ", " << inst.worldLabel.color.z << ", " << inst.worldLabel.color.w << "],\n";
+        out << "      \"worldLabelScale\": " << inst.worldLabel.worldScale << ",\n";
+        out << "      \"worldLabelOffset\": [" << inst.worldLabel.localOffset.x << ", " << inst.worldLabel.localOffset.y << ", " << inst.worldLabel.localOffset.z << "],\n";
+        out << "      \"worldLabelVisible\": " << (inst.worldLabel.visible ? "true" : "false") << "\n";
         out << "    }";
         if (i + 1 < s_SceneInstances.size())
             out << ",";

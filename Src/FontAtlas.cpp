@@ -37,6 +37,32 @@ namespace
     {
         return bounds.right > bounds.left && bounds.bottom > bounds.top;
     }
+
+    // Resolves project-relative font assets even when Visual Studio launches the executable from x64/Debug.
+    static std::filesystem::path ResolveFontPath(const std::string& requestedPath)
+    {
+        const std::filesystem::path requested(requestedPath);
+        if (requested.is_absolute() && std::filesystem::is_regular_file(requested))
+            return requested;
+        if (std::filesystem::is_regular_file(requested))
+            return std::filesystem::absolute(requested);
+
+        wchar_t modulePath[MAX_PATH]{};
+        const DWORD length = GetModuleFileNameW(nullptr, modulePath, ARRAYSIZE(modulePath));
+        if (length == 0 || length >= ARRAYSIZE(modulePath))
+            return {};
+
+        std::filesystem::path directory(modulePath);
+        directory = directory.parent_path();
+        for (int level = 0; level < 6 && !directory.empty(); ++level)
+        {
+            const std::filesystem::path candidate = directory / requested;
+            if (std::filesystem::is_regular_file(candidate))
+                return candidate;
+            directory = directory.parent_path();
+        }
+        return {};
+    }
 }
 
 // Releases the GPU texture and descriptor owned by this atlas instance.
@@ -62,9 +88,11 @@ bool FontAtlas::Generate(const std::string& fontPath, float pixelSize)
     glyphs_.clear();
     ReleaseGpu();
 
-    if (fontPath.empty() || pixelSize <= 0.0f || !std::filesystem::exists(fontPath))
+    const std::filesystem::path resolvedPath = ResolveFontPath(fontPath);
+    if (fontPath.empty() || pixelSize <= 0.0f || resolvedPath.empty())
     {
-        Logger::Log(LogLevel::Error, std::format("Font atlas source is unavailable: {}", fontPath), "FontAtlas");
+        Logger::Log(LogLevel::Error, std::format("Font atlas source is unavailable: {} (cwd='{}')",
+            fontPath, std::filesystem::current_path().string()), "FontAtlas");
         return false;
     }
 
@@ -76,12 +104,13 @@ bool FontAtlas::Generate(const std::string& fontPath, float pixelSize)
         return false;
     }
 
-    const std::wstring widePath = std::filesystem::path(fontPath).wstring();
+    const std::wstring widePath = resolvedPath.wstring();
     ComPtr<IDWriteFontFile> fontFile;
     hr = factory->CreateFontFileReference(widePath.c_str(), nullptr, &fontFile);
     if (FAILED(hr) || !fontFile)
     {
-        Logger::Log(LogLevel::Error, std::format("DirectWrite could not load font file: {}", fontPath), "FontAtlas");
+        Logger::Log(LogLevel::Error, std::format("DirectWrite could not load font file: {} HR=0x{:08X}",
+            resolvedPath.string(), static_cast<UINT>(hr)), "FontAtlas");
         return false;
     }
 
@@ -92,7 +121,8 @@ bool FontAtlas::Generate(const std::string& fontPath, float pixelSize)
     hr = fontFile->Analyze(&supported, &fileType, &faceType, &faceCount);
     if (FAILED(hr) || !supported || faceCount == 0 || faceType != DWRITE_FONT_FACE_TYPE_TRUETYPE)
     {
-        Logger::Log(LogLevel::Error, std::format("Unsupported font file: {}", fontPath), "FontAtlas");
+        Logger::Log(LogLevel::Error, std::format("Unsupported font file: {} HR=0x{:08X} supported={} faces={} type={}",
+            resolvedPath.string(), static_cast<UINT>(hr), supported ? 1 : 0, faceCount, static_cast<int>(faceType)), "FontAtlas");
         return false;
     }
 
@@ -100,14 +130,18 @@ bool FontAtlas::Generate(const std::string& fontPath, float pixelSize)
     hr = factory->CreateFontFace(faceType, 1, fontFile.GetAddressOf(), 0, DWRITE_FONT_SIMULATIONS_NONE, &fontFace);
     if (FAILED(hr) || !fontFace)
     {
-        Logger::Log(LogLevel::Error, std::format("DirectWrite font face creation failed: {}", fontPath), "FontAtlas");
+        Logger::Log(LogLevel::Error, std::format("DirectWrite font face creation failed: {} HR=0x{:08X}",
+            resolvedPath.string(), static_cast<UINT>(hr)), "FontAtlas");
         return false;
     }
 
     DWRITE_FONT_METRICS designMetrics{};
     fontFace->GetMetrics(&designMetrics);
     if (designMetrics.designUnitsPerEm == 0)
+    {
+        Logger::Log(LogLevel::Error, std::format("Font metrics have zero designUnitsPerEm: {}", resolvedPath.string()), "FontAtlas");
         return false;
+    }
 
     const float scale = pixelSize / static_cast<float>(designMetrics.designUnitsPerEm);
     metrics_.pixelSize = pixelSize;
@@ -117,6 +151,7 @@ bool FontAtlas::Generate(const std::string& fontPath, float pixelSize)
 
     if (!GenerateGlyphs(factory.Get(), fontFace.Get(), pixelSize))
     {
+        Logger::Log(LogLevel::Error, std::format("Glyph rasterization failed for font: {}", resolvedPath.string()), "FontAtlas");
         fontPath_.clear();
         metrics_ = {};
         width_ = 0;
@@ -126,7 +161,7 @@ bool FontAtlas::Generate(const std::string& fontPath, float pixelSize)
         return false;
     }
 
-    fontPath_ = fontPath;
+    fontPath_ = resolvedPath.string();
     Logger::Log(LogLevel::Info, std::format("Generated font atlas '{}' {}x{} glyphs={}", fontPath_, width_, height_, glyphs_.size()), "FontAtlas");
     return true;
 }
@@ -270,13 +305,20 @@ bool FontAtlas::GenerateGlyphs(IDWriteFactory* factory, IDWriteFontFace* fontFac
 bool FontAtlas::UploadGpu()
 {
     if (pixels_.empty() || width_ <= 0 || height_ <= 0)
+    {
+        Logger::Log(LogLevel::Error, "Font atlas GPU upload skipped because CPU atlas data is empty.", "FontAtlas");
         return false;
+    }
     Graphics& graphics = Graphics::GetInstance();
     graphics.AssertNotInRender("FontAtlas::UploadGpu");
     ID3D12Device* device = graphics.GetDevice();
     ID3D12CommandQueue* queue = graphics.GetCommandQueue();
     if (!device || !queue)
+    {
+        Logger::Log(LogLevel::Error, std::format("Font atlas GPU upload missing device or queue (device={} queue={})",
+            device ? 1 : 0, queue ? 1 : 0), "FontAtlas");
         return false;
+    }
     if (IsGpuUploaded() && uploadDevice_ == device)
         return true;
 
@@ -287,7 +329,10 @@ bool FontAtlas::UploadGpu()
     HRESULT hr = device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &textureDesc,
         D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texture_));
     if (FAILED(hr))
+    {
+        Logger::Log(LogLevel::Error, std::format("Font atlas texture creation failed HR=0x{:08X}", static_cast<UINT>(hr)), "FontAtlas");
         return false;
+    }
 
     UINT64 uploadSize = 0;
     device->GetCopyableFootprints(&textureDesc, 0, 1, 0, nullptr, nullptr, nullptr, &uploadSize);
@@ -298,6 +343,7 @@ bool FontAtlas::UploadGpu()
         D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload));
     if (FAILED(hr))
     {
+        Logger::Log(LogLevel::Error, std::format("Font atlas upload-buffer creation failed HR=0x{:08X}", static_cast<UINT>(hr)), "FontAtlas");
         texture_.Reset();
         return false;
     }
@@ -307,6 +353,7 @@ bool FontAtlas::UploadGpu()
     if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))) ||
         FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator.Get(), nullptr, IID_PPV_ARGS(&list))))
     {
+        Logger::Log(LogLevel::Error, "Font atlas upload command objects could not be created.", "FontAtlas");
         texture_.Reset();
         return false;
     }
@@ -344,6 +391,7 @@ bool FontAtlas::UploadGpu()
     list->ResourceBarrier(1, &barrier);
     if (FAILED(list->Close()))
     {
+        Logger::Log(LogLevel::Error, "Font atlas upload command list close failed.", "FontAtlas");
         texture_.Reset();
         return false;
     }
@@ -351,14 +399,17 @@ bool FontAtlas::UploadGpu()
     ID3D12CommandList* commandLists[] = { list.Get() };
     queue->ExecuteCommandLists(1, commandLists);
     ComPtr<ID3D12Fence> fence;
-    if (FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence))))
+    hr = device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&fence));
+    if (FAILED(hr))
     {
+        Logger::Log(LogLevel::Error, std::format("Font atlas upload fence creation failed HR=0x{:08X}", static_cast<UINT>(hr)), "FontAtlas");
         texture_.Reset();
         return false;
     }
     HANDLE eventHandle = CreateEvent(nullptr, FALSE, FALSE, nullptr);
     if (!eventHandle)
     {
+        Logger::Log(LogLevel::Error, "Font atlas upload fence event creation failed.", "FontAtlas");
         texture_.Reset();
         return false;
     }
@@ -373,6 +424,7 @@ bool FontAtlas::UploadGpu()
     CloseHandle(eventHandle);
     if (FAILED(hr))
     {
+        Logger::Log(LogLevel::Error, std::format("Font atlas upload queue signal failed HR=0x{:08X}", static_cast<UINT>(hr)), "FontAtlas");
         texture_.Reset();
         return false;
     }
@@ -380,6 +432,7 @@ bool FontAtlas::UploadGpu()
     descriptor_ = Graphics::AllocateSRVPair();
     if (!descriptor_)
     {
+        Logger::Log(LogLevel::Error, "Font atlas SRV allocation failed.", "FontAtlas");
         texture_.Reset();
         return false;
     }
