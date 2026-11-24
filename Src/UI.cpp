@@ -3256,6 +3256,17 @@ namespace UI {
                  Logger::Log(LogLevel::Info, vsyncEnabled ? "✅ VSync Enabled" : "⛔ VSync Disabled");
              }
 
+              if (ImGui::BeginMenu("Text Rendering Quality"))
+              {
+                  Graphics& graphics = Graphics::GetInstance();
+                  const TextRenderMode currentMode = graphics.GetDiagnosticTextRenderMode();
+                  if (ImGui::MenuItem("Raster (Classic)", nullptr, currentMode == TextRenderMode::Raster))
+                      graphics.SetDiagnosticTextRenderMode(TextRenderMode::Raster);
+                  if (ImGui::MenuItem("SDF (Smooth)", nullptr, currentMode == TextRenderMode::Sdf))
+                      graphics.SetDiagnosticTextRenderMode(TextRenderMode::Sdf);
+                  ImGui::EndMenu();
+              }
+
              // Shared editor state
              extern Engine* g_engineInstance;
              EditorState& editor = ::g_engineInstance->GetEditorState();

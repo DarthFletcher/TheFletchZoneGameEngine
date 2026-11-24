@@ -27,8 +27,115 @@ namespace
     struct RasterGlyph
     {
         FontGlyph glyph{};
-        std::vector<uint8_t> pixels;
+        std::vector<uint8_t> rasterPixels;
+        std::vector<uint8_t> sdfPixels;
     };
+
+    // Computes an exact squared Euclidean distance transform in linear time per row/column.
+    static void DistanceTransform1D(const std::vector<float>& input, std::vector<float>& output)
+    {
+        const int length = static_cast<int>(input.size());
+        output.resize(input.size());
+        if (length == 0)
+            return;
+
+        constexpr float infinity = 1.0e20f;
+        std::vector<int> envelope(static_cast<size_t>(length));
+        std::vector<float> boundaries(static_cast<size_t>(length) + 1u);
+        int envelopeCount = 0;
+        envelope[0] = 0;
+        boundaries[0] = -infinity;
+        boundaries[1] = infinity;
+
+        for (int q = 1; q < length; ++q)
+        {
+            float intersection = 0.0f;
+            do
+            {
+                const int v = envelope[envelopeCount];
+                intersection = ((input[q] + static_cast<float>(q * q)) -
+                    (input[v] + static_cast<float>(v * v))) / static_cast<float>(2 * (q - v));
+                if (intersection <= boundaries[envelopeCount])
+                    --envelopeCount;
+            } while (envelopeCount >= 0 && intersection <= boundaries[envelopeCount]);
+
+            ++envelopeCount;
+            envelope[envelopeCount] = q;
+            boundaries[envelopeCount] = intersection;
+            boundaries[envelopeCount + 1] = infinity;
+        }
+
+        envelopeCount = 0;
+        for (int q = 0; q < length; ++q)
+        {
+            while (boundaries[envelopeCount + 1] < static_cast<float>(q))
+                ++envelopeCount;
+            const float distance = static_cast<float>(q - envelope[envelopeCount]);
+            output[q] = distance * distance + input[envelope[envelopeCount]];
+        }
+    }
+
+    // Builds a padded SDF where 0.5 is the glyph boundary, values above 0.5 are inside,
+    // and values below 0.5 are outside. The exact transform avoids per-pixel brute force.
+    static void BuildSignedDistanceField(const std::vector<uint8_t>& coverage, int sourceWidth, int sourceHeight,
+        std::vector<uint8_t>& outRaster, std::vector<uint8_t>& outSdf)
+    {
+        const int width = sourceWidth + kFontAtlasSdfPadding * 2;
+        const int height = sourceHeight + kFontAtlasSdfPadding * 2;
+        const size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
+        std::vector<uint8_t> inside(pixelCount, 0);
+        outRaster.assign(pixelCount, 0);
+        for (int y = 0; y < sourceHeight; ++y)
+        {
+            for (int x = 0; x < sourceWidth; ++x)
+            {
+                const size_t sourceIndex = static_cast<size_t>(y) * static_cast<size_t>(sourceWidth) + static_cast<size_t>(x);
+                const size_t targetIndex = static_cast<size_t>(y + kFontAtlasSdfPadding) * static_cast<size_t>(width) +
+                    static_cast<size_t>(x + kFontAtlasSdfPadding);
+                outRaster[targetIndex] = coverage[sourceIndex];
+                inside[targetIndex] = coverage[sourceIndex] >= 128 ? 1u : 0u;
+            }
+        }
+
+        constexpr float infinity = 1.0e20f;
+        auto transform = [&](bool targetInside)
+        {
+            std::vector<float> horizontal(pixelCount, infinity);
+            std::vector<float> vertical(pixelCount, infinity);
+            std::vector<float> source(static_cast<size_t>(width));
+            std::vector<float> result;
+            for (int y = 0; y < height; ++y)
+            {
+                for (int x = 0; x < width; ++x)
+                    source[static_cast<size_t>(x)] = inside[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] == targetInside ? 0.0f : infinity;
+                DistanceTransform1D(source, result);
+                for (int x = 0; x < width; ++x)
+                    horizontal[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = result[static_cast<size_t>(x)];
+            }
+
+            source.resize(static_cast<size_t>(height));
+            for (int x = 0; x < width; ++x)
+            {
+                for (int y = 0; y < height; ++y)
+                    source[static_cast<size_t>(y)] = horizontal[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)];
+                DistanceTransform1D(source, result);
+                for (int y = 0; y < height; ++y)
+                    vertical[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = result[static_cast<size_t>(y)];
+            }
+            return vertical;
+        };
+
+        const std::vector<float> distanceToInside = transform(true);
+        const std::vector<float> distanceToOutside = transform(false);
+        outSdf.resize(pixelCount);
+        for (size_t index = 0; index < pixelCount; ++index)
+        {
+            const bool isInside = inside[index] != 0;
+            const float signedDistance = isInside ? std::sqrt(distanceToOutside[index]) : -std::sqrt(distanceToInside[index]);
+            const float encoded = std::clamp(0.5f + signedDistance / (2.0f * kFontAtlasSdfDistanceRange), 0.0f, 1.0f);
+            outSdf[index] = static_cast<uint8_t>(std::round(encoded * 255.0f));
+        }
+    }
 
     // Checks whether DirectWrite returned a non-empty rasterization rectangle.
     // Empty bounds are valid for glyphs such as whitespace and do not require
@@ -166,8 +273,8 @@ bool FontAtlas::Generate(const std::string& fontPath, float pixelSize)
     return true;
 }
 
-// Rasterizes printable ASCII glyphs with DirectWrite and packs their grayscale
-// pixels into the fixed 1024x1024 CPU atlas.
+// Rasterizes printable ASCII glyphs with DirectWrite, computes padded SDF regions,
+// and packs raster coverage plus SDF pixels into the fixed 1024x1024 CPU atlas.
 //
 // Stores per-glyph bearings, advances, atlas positions, and normalized UVs.
 // Glyphs with empty raster bounds still receive metrics and an atlas entry,
@@ -229,18 +336,22 @@ bool FontAtlas::GenerateGlyphs(IDWriteFactory* factory, IDWriteFontFace* fontFac
 
         if (IsValidTextureBounds(bounds))
         {
-            const int glyphWidth = bounds.right - bounds.left;
-            const int glyphHeight = bounds.bottom - bounds.top;
-            raster.glyph.width = glyphWidth;
-            raster.glyph.height = glyphHeight;
-            raster.pixels.resize(static_cast<size_t>(glyphWidth) * static_cast<size_t>(glyphHeight));
+            const int sourceWidth = bounds.right - bounds.left;
+            const int sourceHeight = bounds.bottom - bounds.top;
+            std::vector<uint8_t> sourcePixels(static_cast<size_t>(sourceWidth) * static_cast<size_t>(sourceHeight));
             hr = analysis->CreateAlphaTexture(
                 DWRITE_TEXTURE_ALIASED_1x1,
                 &bounds,
-                raster.pixels.data(),
-                static_cast<UINT32>(raster.pixels.size()));
+                sourcePixels.data(),
+                static_cast<UINT32>(sourcePixels.size()));
             if (FAILED(hr))
                 return false;
+
+            BuildSignedDistanceField(sourcePixels, sourceWidth, sourceHeight, raster.rasterPixels, raster.sdfPixels);
+            raster.glyph.width = sourceWidth + kFontAtlasSdfPadding * 2;
+            raster.glyph.height = sourceHeight + kFontAtlasSdfPadding * 2;
+            raster.glyph.bearingX -= static_cast<float>(kFontAtlasSdfPadding);
+            raster.glyph.bearingY += static_cast<float>(kFontAtlasSdfPadding);
         }
         rasterGlyphs.push_back(std::move(raster));
     }
@@ -250,7 +361,7 @@ bool FontAtlas::GenerateGlyphs(IDWriteFactory* factory, IDWriteFontFace* fontFac
 
     width_ = kAtlasWidth;
     height_ = kAtlasHeight;
-    pixels_.assign(static_cast<size_t>(width_) * static_cast<size_t>(height_), 0);
+    pixels_.assign(static_cast<size_t>(width_) * static_cast<size_t>(height_) * 2u, 0);
 
     int cursorX = kAtlasPadding;
     int cursorY = kAtlasPadding;
@@ -274,8 +385,13 @@ bool FontAtlas::GenerateGlyphs(IDWriteFactory* factory, IDWriteFontFace* fontFac
             for (int y = 0; y < raster.glyph.height; ++y)
             {
                 const size_t sourceOffset = static_cast<size_t>(y) * static_cast<size_t>(raster.glyph.width);
-                const size_t targetOffset = static_cast<size_t>(cursorY + y) * static_cast<size_t>(width_) + static_cast<size_t>(cursorX);
-                std::copy_n(raster.pixels.data() + sourceOffset, raster.glyph.width, pixels_.data() + targetOffset);
+                const size_t targetPixel = static_cast<size_t>(cursorY + y) * static_cast<size_t>(width_) + static_cast<size_t>(cursorX);
+                for (int x = 0; x < raster.glyph.width; ++x)
+                {
+                    const size_t targetOffset = (targetPixel + static_cast<size_t>(x)) * 2u;
+                    pixels_[targetOffset] = raster.rasterPixels[sourceOffset + static_cast<size_t>(x)];
+                    pixels_[targetOffset + 1u] = raster.sdfPixels[sourceOffset + static_cast<size_t>(x)];
+                }
             }
             cursorX += raster.glyph.width + kAtlasPadding;
             rowHeight = (std::max)(rowHeight, raster.glyph.height);
@@ -293,7 +409,7 @@ bool FontAtlas::GenerateGlyphs(IDWriteFactory* factory, IDWriteFontFace* fontFac
     return true;
 }
 
-// Uploads the generated grayscale atlas into a default-heap R8 texture and
+// Uploads the generated raster/SDF atlas into a default-heap R8G8 texture and
 // creates its shader-resource view in the shared shader-visible descriptor heap.
 //
 // The upload command list copies through an upload-heap buffer, transitions the
@@ -324,7 +440,7 @@ bool FontAtlas::UploadGpu()
 
     ReleaseGpu();
 
-    D3D12_RESOURCE_DESC textureDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R8_UNORM, width_, height_);
+    D3D12_RESOURCE_DESC textureDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R8G8_UNORM, width_, height_);
     const CD3DX12_HEAP_PROPERTIES defaultHeap(D3D12_HEAP_TYPE_DEFAULT);
     HRESULT hr = device->CreateCommittedResource(&defaultHeap, D3D12_HEAP_FLAG_NONE, &textureDesc,
         D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texture_));
@@ -367,14 +483,15 @@ bool FontAtlas::UploadGpu()
     D3D12_RANGE readRange{ 0, 0 };
     if (FAILED(upload->Map(0, &readRange, reinterpret_cast<void**>(&mapped))))
     {
+        Logger::Log(LogLevel::Error, "Font atlas upload buffer mapping failed.", "FontAtlas");
         texture_.Reset();
         return false;
     }
     for (UINT row = 0; row < rows; ++row)
     {
-        const size_t sourceOffset = static_cast<size_t>(row) * static_cast<size_t>(width_);
+        const size_t sourceOffset = static_cast<size_t>(row) * static_cast<size_t>(width_) * 2u;
         const size_t targetOffset = static_cast<size_t>(footprint.Offset) + static_cast<size_t>(row) * static_cast<size_t>(footprint.Footprint.RowPitch);
-        std::copy_n(pixels_.data() + sourceOffset, width_, mapped + targetOffset);
+        std::copy_n(pixels_.data() + sourceOffset, static_cast<size_t>(width_) * 2u, mapped + targetOffset);
     }
     upload->Unmap(0, nullptr);
 
@@ -439,7 +556,7 @@ bool FontAtlas::UploadGpu()
 
     D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
     srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-    srv.Format = DXGI_FORMAT_R8_UNORM;
+    srv.Format = DXGI_FORMAT_R8G8_UNORM;
     srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
     srv.Texture2D.MipLevels = 1;
     device->CreateShaderResourceView(texture_.Get(), &srv, descriptor_.cpu);
@@ -459,7 +576,7 @@ bool FontAtlas::ValidateAscii(std::string& outError) const
         outError = "Atlas dimensions are not 1024x1024.";
         return false;
     }
-    if (pixels_.size() != static_cast<size_t>(width_) * static_cast<size_t>(height_))
+    if (pixels_.size() != static_cast<size_t>(width_) * static_cast<size_t>(height_) * 2u)
     {
         outError = "Atlas pixel buffer size is invalid.";
         return false;

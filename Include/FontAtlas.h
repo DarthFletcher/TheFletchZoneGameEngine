@@ -35,6 +35,9 @@ struct FontAtlasMetrics
     float lineSpacing = 0.0f;
 };
 
+inline constexpr int kFontAtlasSdfPadding = 8;
+inline constexpr float kFontAtlasSdfDistanceRange = 8.0f;
+
 class FontAtlas
 {
 public:
@@ -62,8 +65,12 @@ public:
     size_t GetGlyphCount() const { return glyphs_.size(); }
     // Finds a glyph by codepoint, falling back to '?' when available.
     const FontGlyph* FindGlyph(uint32_t codepoint) const;
-    // Returns the grayscale CPU atlas pixels.
+    // Returns interleaved raster-coverage (R) and SDF (G) CPU atlas pixels.
     const std::vector<uint8_t>& GetPixels() const { return pixels_; }
+    // Returns the SDF padding in source-font pixels.
+    int GetSdfPadding() const { return kFontAtlasSdfPadding; }
+    // Returns the signed-distance range encoded around the 0.5 edge value.
+    float GetSdfDistanceRange() const { return kFontAtlasSdfDistanceRange; }
 
     // Returns the uploaded GPU texture, if one exists.
     ID3D12Resource* GetTextureResource() const { return texture_.Get(); }
@@ -73,7 +80,8 @@ public:
     bool IsGpuUploaded() const { return texture_ != nullptr && static_cast<bool>(descriptor_); }
 
 private:
-    // Rasterizes the supported glyphs and packs them into the CPU atlas.
+    // Rasterizes the supported glyphs, builds SDFs with an exact distance transform,
+    // and packs raster/SDF channels into the CPU atlas.
     bool GenerateGlyphs(IDWriteFactory* factory, IDWriteFontFace* fontFace, float pixelSize);
 
     std::string fontPath_;

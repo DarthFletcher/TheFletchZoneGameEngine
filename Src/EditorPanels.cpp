@@ -27,6 +27,7 @@
 #include <cctype>
 #include <filesystem>
 #include <functional>
+#include <utility>
 #include <unordered_map>
 
 extern Engine* g_engineInstance;
@@ -2319,12 +2320,29 @@ namespace EditorPanels
                 if (ImGui::Button("Generate / Validate Font Atlas##Diagnostics") && !gfx.IsDiagnosticTextInitialized())
                     gfx.RequestDiagnosticTextInitialization();
 
+                const TextRenderMode currentTextMode = gfx.GetDiagnosticTextRenderMode();
+                const char* currentTextModeLabel = currentTextMode == TextRenderMode::Sdf ? "SDF" : "Raster";
+                if (ImGui::BeginCombo("Text Rendering Mode##Diagnostics", currentTextModeLabel))
+                {
+                    for (const auto& mode : { std::pair<TextRenderMode, const char*>{ TextRenderMode::Raster, "Raster" },
+                        std::pair<TextRenderMode, const char*>{ TextRenderMode::Sdf, "SDF" } })
+                    {
+                        const bool selectedMode = currentTextMode == mode.first;
+                        if (ImGui::Selectable(mode.second, selectedMode))
+                            gfx.SetDiagnosticTextRenderMode(mode.first);
+                        if (selectedMode)
+                            ImGui::SetItemDefaultFocus();
+                    }
+                    ImGui::EndCombo();
+                }
+
                 const FontAtlas& diagnosticFontAtlas = gfx.GetDiagnosticFontAtlas();
                 const TextPipeline& diagnosticTextPipeline = gfx.GetDiagnosticTextPipeline();
                 ImGui::Text("Font: %s", diagnosticFontAtlas.GetFontPath().empty() ? "<not generated>" : diagnosticFontAtlas.GetFontPath().c_str());
                 if (!diagnosticFontAtlas.GetFontPath().empty())
                 {
                     ImGui::Text("Atlas: %d x %d | Glyphs: %llu", diagnosticFontAtlas.GetWidth(), diagnosticFontAtlas.GetHeight(), static_cast<unsigned long long>(diagnosticFontAtlas.GetGlyphCount()));
+                    ImGui::Text("SDF: range=%.1f px | padding=%d px", diagnosticFontAtlas.GetSdfDistanceRange(), diagnosticFontAtlas.GetSdfPadding());
                     const FontAtlasMetrics& metrics = diagnosticFontAtlas.GetMetrics();
                     ImGui::Text("Metrics: ascent=%.2f descent=%.2f line=%.2f", metrics.ascent, metrics.descent, metrics.lineSpacing);
                     if (const FontGlyph* glyph = diagnosticFontAtlas.FindGlyph('A'))

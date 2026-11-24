@@ -45,6 +45,9 @@ public:
 
     bool IsInitialized() const { return initialized_; }
     bool IsInitializedFor(ID3D12Device* device) const { return initialized_ && device_ == device; }
+    // Selects raster coverage or SDF sampling for all subsequent text draws.
+    void SetRenderMode(TextRenderMode mode) { pipeline_.SetRenderMode(mode); }
+    TextRenderMode GetRenderMode() const { return pipeline_.GetRenderMode(); }
     const std::string& GetLastError() const { return lastError_; }
     const FontAtlas& GetFontAtlas() const { return atlas_; }
     const TextPipeline& GetPipeline() const { return pipeline_; }

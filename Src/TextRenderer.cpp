@@ -368,6 +368,8 @@ void TextRenderer::Draw(ID3D12GraphicsCommandList* commandList, UINT frameIndex,
     *frame.mappedStyle = {};
     frame.mappedStyle->color = { 1.0f, 1.0f, 1.0f, 1.0f };
     frame.mappedStyle->opacity = 1.0f;
+    frame.mappedStyle->renderMode = static_cast<float>(pipeline_.GetRenderMode() == TextRenderMode::Sdf ? 1 : 0);
+    frame.mappedStyle->sdfDistanceRange = kFontAtlasSdfDistanceRange;
 
     commandList->SetGraphicsRootSignature(pipeline_.GetRootSignature());
     commandList->SetPipelineState(pipeline_.GetPipelineState());
@@ -414,6 +416,8 @@ void TextRenderer::DrawWorld(ID3D12GraphicsCommandList* commandList, UINT frameI
     *frame.mappedWorldStyle = {};
     frame.mappedWorldStyle->color = { 1.0f, 1.0f, 1.0f, 1.0f };
     frame.mappedWorldStyle->opacity = 1.0f;
+    frame.mappedWorldStyle->renderMode = static_cast<float>(pipeline_.GetRenderMode() == TextRenderMode::Sdf ? 1 : 0);
+    frame.mappedWorldStyle->sdfDistanceRange = kFontAtlasSdfDistanceRange;
 
     commandList->SetGraphicsRootSignature(pipeline_.GetRootSignature());
     commandList->SetPipelineState(pipeline_.GetWorldPipelineState());
@@ -461,6 +465,8 @@ void TextRenderer::DrawWorldLabels(ID3D12GraphicsCommandList* commandList, UINT 
     *frame.mappedWorldStyle = {};
     frame.mappedWorldStyle->color = { 1.0f, 1.0f, 1.0f, 1.0f };
     frame.mappedWorldStyle->opacity = 1.0f;
+    frame.mappedWorldStyle->renderMode = static_cast<float>(pipeline_.GetRenderMode() == TextRenderMode::Sdf ? 1 : 0);
+    frame.mappedWorldStyle->sdfDistanceRange = kFontAtlasSdfDistanceRange;
 
     commandList->SetGraphicsRootSignature(pipeline_.GetRootSignature());
     commandList->SetPipelineState(pipeline_.GetWorldPipelineState());

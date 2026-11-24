@@ -22,7 +22,15 @@ struct TextStyleConstants
 {
     DirectX::XMFLOAT4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
     float opacity = 1.0f;
-    float padding[3]{};
+    float renderMode = 0.0f;
+    float sdfDistanceRange = 8.0f;
+    float padding[2]{};
+};
+
+enum class TextRenderMode : uint32_t
+{
+    Raster = 0,
+    Sdf = 1,
 };
 
 class TextPipeline
@@ -47,6 +55,9 @@ public:
     bool IsPipelineStateReady() const { return pipelineState_ != nullptr; }
     // Reports the initial pipeline's depth-test configuration.
     bool IsDepthEnabled() const { return false; }
+    // Selects raster coverage or SDF sampling for subsequent text draws.
+    void SetRenderMode(TextRenderMode mode) { renderMode_ = mode; }
+    TextRenderMode GetRenderMode() const { return renderMode_; }
     // Returns the latest initialization error, if any.
     const std::string& GetLastError() const { return lastError_; }
 
@@ -66,4 +77,5 @@ private:
     bool pixelShaderReady_ = false;
     ID3D12Device* device_ = nullptr;
     std::string lastError_;
+    TextRenderMode renderMode_ = TextRenderMode::Sdf;
 };

@@ -257,6 +257,9 @@ public:
     const FontAtlas& GetDiagnosticFontAtlas() const { return diagnosticText.GetFontAtlas(); }
     // Returns the diagnostic text pipeline for diagnostics-panel inspection.
     const TextPipeline& GetDiagnosticTextPipeline() const { return diagnosticText.GetPipeline(); }
+    // Selects the diagnostic and persistent-label text sampling mode.
+    void SetDiagnosticTextRenderMode(TextRenderMode mode) { diagnosticText.SetRenderMode(mode); }
+    TextRenderMode GetDiagnosticTextRenderMode() const { return diagnosticText.GetPipeline().GetRenderMode(); }
 
     // Returns a mutable reference to the Graphics-owned ImGui SRV heap ComPtr.
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>& GetImguiHeap() { return imguiHeap; }
