@@ -92,10 +92,10 @@ namespace
             return;
 
         const AudioMoodProfile profile = GetAudioMoodProfile();
-        BlackFlameAudio::Get().PlayLoop(BlackFlameSoundEvent::ThinkingLoop, BlackFlameSoundStyle::Warm, profile.loopWarm * g_GameplayAudioState.masterVolume);
-        BlackFlameAudio::Get().PlayLoop(BlackFlameSoundEvent::ThinkingLoop, BlackFlameSoundStyle::Arcane, profile.loopArcane * g_GameplayAudioState.masterVolume);
-        BlackFlameAudio::Get().PlayLoop(BlackFlameSoundEvent::ThinkingLoop, BlackFlameSoundStyle::Glitch, profile.loopGlitch * g_GameplayAudioState.masterVolume);
-        g_GameplayAudioState.loopsStarted = true;
+        const bool warmStarted = BlackFlameAudio::Get().PlayLoop(BlackFlameSoundEvent::ThinkingLoop, BlackFlameSoundStyle::Warm, profile.loopWarm * g_GameplayAudioState.masterVolume);
+        const bool arcaneStarted = BlackFlameAudio::Get().PlayLoop(BlackFlameSoundEvent::ThinkingLoop, BlackFlameSoundStyle::Arcane, profile.loopArcane * g_GameplayAudioState.masterVolume);
+        const bool glitchStarted = BlackFlameAudio::Get().PlayLoop(BlackFlameSoundEvent::ThinkingLoop, BlackFlameSoundStyle::Glitch, profile.loopGlitch * g_GameplayAudioState.masterVolume);
+        g_GameplayAudioState.loopsStarted = warmStarted && arcaneStarted && glitchStarted;
     }
 }
 

@@ -6,6 +6,7 @@
 #include <string>
 #include <Engine.h>
 #include <GameplayAudio.h>
+#include <BlackFlameAudio.h>
 #include <Graphics.h>
 #include "SplashScreen.h"
 #include "EditorPanels.h"
@@ -96,6 +97,7 @@ namespace UI {
     static std::string g_CurrentProjectPath;
     static std::string g_CurrentProjectName;
     static std::filesystem::path g_CurrentProjectRoot = std::filesystem::current_path();
+    static const std::filesystem::path g_StandaloneEngineRoot = std::filesystem::absolute(std::filesystem::current_path()).lexically_normal();
     static std::string g_ProjectStartupScenePath;
     static std::string g_ProjectLastOpenedScenePath;
     static std::vector<std::string> g_RecentProjectPaths;
@@ -150,6 +152,7 @@ namespace UI {
     static std::unordered_map<std::string, ImTextureID> g_ProjectTemplateThumbnailCache;
 
     static std::filesystem::path ResolvePathFromRoot(const std::filesystem::path& root, const std::string& relativeOrAbsolute);
+    static std::filesystem::path GetStandaloneEngineRoot();
 
     // Command strip visibility (treated like a panel toggle)
     static bool g_showCommandStrip = true;
@@ -173,6 +176,33 @@ namespace UI {
         if (length == 0 || length >= MAX_PATH)
             return std::filesystem::current_path();
         return std::filesystem::path(modulePath).parent_path();
+    }
+
+    static std::filesystem::path GetStandaloneEngineRoot()
+    {
+        std::error_code ec;
+        std::vector<std::filesystem::path> candidates;
+        candidates.push_back(std::filesystem::absolute(std::filesystem::current_path(), ec));
+
+        std::filesystem::path moduleDirectory = GetApplicationBaseDirectory();
+        for (size_t depth = 0; !moduleDirectory.empty() && depth < 5; ++depth)
+        {
+            candidates.push_back(std::filesystem::absolute(moduleDirectory, ec));
+            const std::filesystem::path parent = moduleDirectory.parent_path();
+            if (parent == moduleDirectory)
+                break;
+            moduleDirectory = parent;
+        }
+
+        for (const auto& candidate : candidates)
+        {
+            if (!candidate.empty() &&
+                std::filesystem::is_directory(candidate / "Assets" / "Scenes", ec) &&
+                std::filesystem::is_directory(candidate / "Assets" / "Audio", ec))
+                return candidate.lexically_normal();
+        }
+
+        return std::filesystem::absolute(std::filesystem::current_path(), ec).lexically_normal();
     }
 
     static std::string TrimString(std::string value)
@@ -1287,6 +1317,8 @@ namespace UI {
         g_ProjectStartupScenePath = startupScenePath;
         g_ProjectLastOpenedScenePath = lastOpenedScenePath;
         std::filesystem::current_path(projectRoot);
+        GA_Reset();
+        BlackFlameAudio::Get().SetProjectRoot(projectRoot);
         SyncProjectStateToEditor();
         RememberRecentProject(projectPath);
     }
@@ -1734,6 +1766,30 @@ namespace UI {
         if (!Scene::LoadFromFile(path))
             return false;
         ClearRuntimeWorldIfEditing("scene asset loaded");
+        std::error_code pathError;
+        const std::filesystem::path scenePath = std::filesystem::absolute(path, pathError).lexically_normal();
+        const std::filesystem::path projectRoot = std::filesystem::absolute(g_CurrentProjectRoot, pathError).lexically_normal();
+        const std::filesystem::path relativeScenePath = std::filesystem::relative(scenePath, projectRoot, pathError);
+        bool sceneIsExternal = pathError || relativeScenePath.empty();
+        if (!pathError)
+        {
+            sceneIsExternal = false;
+            for (const auto& component : relativeScenePath)
+            {
+                if (component == "..")
+                {
+                    sceneIsExternal = true;
+                    break;
+                }
+            }
+        }
+        if (sceneIsExternal)
+        {
+            Logger::Log(LogLevel::Warning,
+                std::string("Loaded scene outside active project root. The scene may require assets unavailable in the active project. Scene: ")
+                    + scenePath.string() + " Active project root: " + projectRoot.string(),
+                "Project");
+        }
         g_CurrentScenePath = path;
         if (!g_CurrentProjectPath.empty())
         {
@@ -1930,6 +1986,9 @@ namespace UI {
         ++g_editorShellFrameCounter;
         g_dockspaceTouchedThisFrame = false;
         g_commandStripTouchedThisFrame = false;
+
+        if (g_CurrentProjectPath.empty())
+            BlackFlameAudio::Get().SetStandaloneEngineRoot(g_StandaloneEngineRoot);
 
         UI::BeginDockSpace();
         UI::DrawEditorPanels();

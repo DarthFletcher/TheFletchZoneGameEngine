@@ -79,26 +79,56 @@ public:
         PlayClip(*clip, false, eventType, style, clampedIntensity);
     }
 
-    void PlayLoop(BlackFlameSoundEvent eventType, BlackFlameSoundStyle style = BlackFlameSoundStyle::Warm, float intensity = 1.0f)
+    bool PlayLoop(BlackFlameSoundEvent eventType, BlackFlameSoundStyle style = BlackFlameSoundStyle::Warm, float intensity = 1.0f)
     {
         std::lock_guard lock(m_Mutex);
         const float clampedIntensity = std::clamp(intensity, 0.0f, 1.5f);
         const uint32_t key = MakeKey(eventType, style);
         if (m_LoopVoices.contains(key))
-            return;
+            return true;
 
         if (!EnsureInitialized())
-            return;
+            return false;
 
         const AudioClip* clip = GetClip(eventType, style);
         if (!clip || clip->Data.empty())
-            return;
+            return false;
 
         IXAudio2SourceVoice* voice = PlayClip(*clip, true, eventType, style, clampedIntensity);
         if (!voice)
-            return;
+            return false;
 
         m_LoopVoices.emplace(key, voice);
+        return true;
+    }
+
+    void SetProjectRoot(const std::filesystem::path& projectRoot)
+    {
+        SetAssetRoot(projectRoot, "Project", "Active project root");
+    }
+
+    void SetStandaloneEngineRoot(const std::filesystem::path& engineRoot)
+    {
+        SetAssetRoot(engineRoot, "Standalone", "Engine asset root");
+    }
+
+    void SetAssetRoot(const std::filesystem::path& assetRoot, const char* mode, const char* rootLabel)
+    {
+        std::lock_guard lock(m_Mutex);
+        std::error_code ec;
+        const std::filesystem::path absoluteRoot = std::filesystem::absolute(assetRoot, ec).lexically_normal();
+        if (ec || absoluteRoot.empty() || absoluteRoot == m_ProjectRoot)
+            return;
+
+        StopLoopLocked();
+        m_LastPlayTimes.clear();
+        m_ProjectRoot = absoluteRoot;
+
+        Logger::Log(LogLevel::Info,
+            std::string("[BlackFlameAudio] Audio root transition. Mode=") + mode
+                + " " + rootLabel + "=" + m_ProjectRoot.string()
+                + " Effective audio asset root=" + m_ProjectRoot.string(),
+            "BlackFlame");
     }
 
     void UpdateReactiveMix(float execPulse, float adminPulse, float denyPulse, float focusPulse, float glitchIntensity, float stability, float dt)
@@ -267,7 +297,7 @@ private:
         return params;
     }
 
-    static std::filesystem::path ResolveAssetPath(BlackFlameSoundEvent eventType, BlackFlameSoundStyle style)
+    static std::filesystem::path GetAssetRelativePath(BlackFlameSoundEvent eventType, BlackFlameSoundStyle style)
     {
         const std::filesystem::path base = std::filesystem::path("Assets") / "Audio";
         switch (eventType)
@@ -293,6 +323,14 @@ private:
         default:
             return {};
         }
+    }
+
+    std::filesystem::path ResolveAssetPath(BlackFlameSoundEvent eventType, BlackFlameSoundStyle style) const
+    {
+        const std::filesystem::path relativePath = GetAssetRelativePath(eventType, style);
+        if (relativePath.empty() || m_ProjectRoot.empty())
+            return {};
+        return (m_ProjectRoot / relativePath).lexically_normal();
     }
 
     static float SmoothValue(float current, float target, float dt)
@@ -333,12 +371,14 @@ private:
 
     const AudioClip* GetClip(BlackFlameSoundEvent eventType, BlackFlameSoundStyle style)
     {
-        const uint32_t key = MakeKey(eventType, style);
+        const uint32_t eventKey = MakeKey(eventType, style);
+        const std::string key = m_ProjectRoot.string() + "|" + std::to_string(eventKey);
         auto it = m_ClipCache.find(key);
         if (it != m_ClipCache.end())
             return it->second.Data.empty() ? nullptr : &it->second;
 
         AudioClip clip;
+        const std::filesystem::path requestedPath = GetAssetRelativePath(eventType, style);
         const std::filesystem::path path = ResolveAssetPath(eventType, style);
         if (!path.empty() && LoadWaveFile(path, clip))
         {
@@ -347,9 +387,10 @@ private:
         }
 
         Logger::Log(LogLevel::Warning,
-            std::string("[BlackFlameAudio] Missing or invalid audio asset: ") + path.string(),
+            std::string("[BlackFlameAudio] Missing or invalid audio asset. Requested: ") + requestedPath.string()
+                + " Resolved: " + (path.empty() ? "<no active project root>" : path.string())
+                + " Active project root: " + (m_ProjectRoot.empty() ? "<unset>" : m_ProjectRoot.string()),
             "BlackFlame");
-        m_ClipCache.emplace(key, AudioClip{});
         return nullptr;
     }
 
@@ -535,7 +576,8 @@ private:
 
     std::mutex m_Mutex;
     std::unordered_map<uint32_t, Clock::time_point> m_LastPlayTimes;
-    std::unordered_map<uint32_t, AudioClip> m_ClipCache;
+    std::unordered_map<std::string, AudioClip> m_ClipCache;
+    std::filesystem::path m_ProjectRoot;
     IXAudio2* m_XAudio = nullptr;
     IXAudio2MasteringVoice* m_MasteringVoice = nullptr;
     std::unordered_map<uint32_t, IXAudio2SourceVoice*> m_LoopVoices;
