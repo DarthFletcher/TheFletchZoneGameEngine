@@ -4817,7 +4817,7 @@ void Scene::Render(const SceneRenderContext& ctx)
 #ifndef NDEBUG
     constexpr bool kDisableGridOverlayForDiag = false;
 #else
-    constexpr bool kDisableGridOverlayFor_diag = false;
+    constexpr bool kDisableGridOverlayForDiag = false;
 #endif
 
     if (!kDisableGridOverlayForDiag)

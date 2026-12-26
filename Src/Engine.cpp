@@ -307,7 +307,9 @@ bool Engine::Initialize(HINSTANCE hInstance, int nCmdShow)
     Boot::SetStage("Splash", 3);
     Boot::SetStageProgress(0.1f, "Decoding splash...");
     Logger::Log(LogLevel::Info, "🖼️ Splash: initializing image + showing until engine is ready...");
-    SplashScreen::Initialize("Assets/Splash/TheFletchZone_Splash.png");
+    const bool splashImageReady = SplashScreen::Initialize("Assets/Splash/TheFletchZone_Splash.png");
+    if (!splashImageReady)
+        Logger::Log(LogLevel::Warning, "⚠️ Splash image unavailable; startup will use recovery presentation.");
     SplashScreen::SetStatusText("Waking the Black Flame...");
     SplashScreen::Show();
     SplashScreen::SetMinimumShowTime(1.75f);

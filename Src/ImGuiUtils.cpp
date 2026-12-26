@@ -3,6 +3,7 @@
 #include <cmath>
 #include <algorithm>
 #include <format>
+#include <vector>
 #include "ImGuiUtils.h"
 #include "Graphics.h"
 #include <wrl/client.h>
@@ -16,6 +17,17 @@
 #include "imgui_impl_dx12_custom.h" // for ImGui_ImplDX12_GetBackendData fallbacks
 
 using Microsoft::WRL::ComPtr;
+
+struct RetainedTextureResources
+{
+    ImTextureID textureId = 0;
+    ComPtr<ID3D12Resource> texture;
+    ComPtr<ID3D12Resource> upload;
+    ComPtr<ID3D12CommandAllocator> allocator;
+    ComPtr<ID3D12GraphicsCommandList> commandList;
+};
+
+static std::vector<RetainedTextureResources> s_retainedTextures;
 
 // 🔧 Ensure ImGui style alpha is within valid range [0.0, 1.0]
 void SanitizeImGuiStyleAlpha()
@@ -483,24 +495,29 @@ ImTextureID ImGuiUtils::CreateTextureFromMemory(
     // ==========================================================
     // 6. Persist resources so the SRV stays valid
     // ==========================================================
-    static std::vector<ComPtr<ID3D12Resource>> s_Textures;
-    static std::vector<ComPtr<ID3D12Resource>> s_Uploads;
-    static std::vector<ComPtr<ID3D12CommandAllocator>> s_UploadAllocs;
-    static std::vector<ComPtr<ID3D12GraphicsCommandList>> s_UploadLists;
-    s_Textures.push_back(texture);
-    s_Uploads.push_back(uploadBuffer);
-    s_UploadAllocs.push_back(uploadAlloc);
-    s_UploadLists.push_back(uploadList);
-
     // ==========================================================
     // 7. Return ImTextureID as GPU descriptor handle (DX12 backend expects GPU handle)
     // ==========================================================
-    return (ImTextureID)gpuHandle.ptr;
+    const ImTextureID textureId = (ImTextureID)gpuHandle.ptr;
+    s_retainedTextures.push_back({ textureId, texture, uploadBuffer, uploadAlloc, uploadList });
+    return textureId;
 }
 
 
 // Release all loaded textures (if tracking implemented)
 void ImGuiUtils::ReleaseAllTextures()
 {
-	// Currently no texture tracking implemented
+    Graphics::GetInstance().FlushGPU();
+    s_retainedTextures.clear();
+}
+
+// Releases a retained texture's DirectX resources by ImGui handle; callers must fence any submitted GPU use first.
+void ImGuiUtils::ReleaseTexture(ImTextureID textureId)
+{
+    const auto found = std::find_if(s_retainedTextures.begin(), s_retainedTextures.end(), [textureId](const RetainedTextureResources& resources)
+    {
+        return resources.textureId == textureId;
+    });
+    if (found != s_retainedTextures.end())
+        s_retainedTextures.erase(found);
 }

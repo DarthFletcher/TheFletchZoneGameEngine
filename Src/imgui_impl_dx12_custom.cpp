@@ -1789,8 +1789,8 @@ void ImGui_ImplDX12_CreateWindow(ImGuiViewport* viewport)
     viewport->PlatformRequestResize = true;
 // Clamp & sanitize size
     ImVec2 raw_size = viewport->Size;
-    raw_size.x = ImClamp(raw_size.x, 64.0f, 8192.0f);
-    raw_size.y = ImClamp(raw_size.y, 64.0f, 8192.0f);
+    raw_size.x = std::clamp(raw_size.x, 64.0f, 8192.0f);
+    raw_size.y = std::clamp(raw_size.y, 64.0f, 8192.0f);
     int width = (int)raw_size.x;
     int height = (int)raw_size.y;
     viewport->Size = ImVec2((float)width, (float)height);

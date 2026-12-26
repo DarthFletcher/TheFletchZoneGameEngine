@@ -107,7 +107,13 @@ namespace
             for (int y = 0; y < height; ++y)
             {
                 for (int x = 0; x < width; ++x)
-                    source[static_cast<size_t>(x)] = inside[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] == targetInside ? 0.0f : infinity;
+                {
+                    const bool pixelInside =
+                        inside[static_cast<size_t>(y) * static_cast<size_t>(width) +
+                               static_cast<size_t>(x)] != 0u;
+                    source[static_cast<size_t>(x)] =
+                        pixelInside == targetInside ? 0.0f : infinity;
+                }
                 DistanceTransform1D(source, result);
                 for (int x = 0; x < width; ++x)
                     horizontal[static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)] = result[static_cast<size_t>(x)];

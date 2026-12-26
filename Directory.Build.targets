@@ -17,18 +17,130 @@
   <Target Name="CopyDXCRuntimeDlls" AfterTargets="Build">
     <PropertyGroup>
       <_VcpkgBinDir>$(MSBuildProjectDirectory)\vcpkg_installed\$(VcpkgTriplet)\bin</_VcpkgBinDir>
+      <_DXCPackageBinDir>$(VcpkgRoot)\packages\directx-dxc_$(VcpkgTriplet)\bin</_DXCPackageBinDir>
+      <_DXCRuntimeBinDir Condition="Exists('$(_VcpkgBinDir)\dxcompiler.dll') And Exists('$(_VcpkgBinDir)\dxil.dll')">$(_VcpkgBinDir)</_DXCRuntimeBinDir>
+      <_DXCRuntimeBinDir Condition="'$(_DXCRuntimeBinDir)' == '' And Exists('$(_DXCPackageBinDir)\dxcompiler.dll') And Exists('$(_DXCPackageBinDir)\dxil.dll')">$(_DXCPackageBinDir)</_DXCRuntimeBinDir>
     </PropertyGroup>
 
-    <ItemGroup Condition="Exists('$(_VcpkgBinDir)\dxcompiler.dll')">
-      <_DXCRuntimeDlls Include="$(_VcpkgBinDir)\dxcompiler.dll" />
+    <ItemGroup Condition="Exists('$(_DXCRuntimeBinDir)\dxcompiler.dll')">
+      <_DXCRuntimeDlls Include="$(_DXCRuntimeBinDir)\dxcompiler.dll" />
     </ItemGroup>
-    <ItemGroup Condition="Exists('$(_VcpkgBinDir)\dxil.dll')">
-      <_DXCRuntimeDlls Include="$(_VcpkgBinDir)\dxil.dll" />
+    <ItemGroup Condition="Exists('$(_DXCRuntimeBinDir)\dxil.dll')">
+      <_DXCRuntimeDlls Include="$(_DXCRuntimeBinDir)\dxil.dll" />
     </ItemGroup>
 
-    <Message Importance="high" Text="Copying DXC runtime DLLs from '$(_VcpkgBinDir)' to '$(OutDir)'..." Condition="'@(_DXCRuntimeDlls)' != ''" />
+    <Message Importance="high" Text="Copying DXC runtime DLLs from '$(_DXCRuntimeBinDir)' to '$(OutDir)'..." Condition="'@(_DXCRuntimeDlls)' != ''" />
     <Copy SourceFiles="@(_DXCRuntimeDlls)" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" Condition="'@(_DXCRuntimeDlls)' != ''" />
 
-    <Warning Text="DXC runtime DLLs not found. Looked for dxcompiler.dll and dxil.dll under '$(_VcpkgBinDir)'." Condition="'@(_DXCRuntimeDlls)' == ''" />
+    <Warning Text="DXC runtime DLLs not found. Looked under '$(_VcpkgBinDir)' and '$(_DXCPackageBinDir)'." Condition="'@(_DXCRuntimeDlls)' == ''" />
+  </Target>
+
+  <Target Name="CopyEngineRuntimeAssets" AfterTargets="Build" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ItemGroup>
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Fonts\DroidSans.ttf" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Fonts\Roboto-Medium.ttf" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Fonts\fa-solid-900.ttf" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Icons\The_Fletch_Zone_Icon.png" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Meshes\crate.png" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Splash\TheFletchZone_Splash.png" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\arcane.wav" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\arcane_loop.wav" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\execute.wav" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\flame_loop.wav" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\glitch.wav" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\glitch_loop.wav" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\ready.wav" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\suggestion.wav" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Textures\Normal\Brick Mapping.jpg" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Textures\Normal\Cracked Brick Mapping.jpg" />
+      <_EngineRequiredAssets Include="$(MSBuildProjectDirectory)\Assets\Textures\Normal\Tile Mapping.jpg" />
+
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Fonts\DroidSans.ttf" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Fonts\DroidSans.ttf')">
+        <RuntimeRelativePath>Assets\Fonts\DroidSans.ttf</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Fonts\Roboto-Medium.ttf" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Fonts\Roboto-Medium.ttf')">
+        <RuntimeRelativePath>Assets\Fonts\Roboto-Medium.ttf</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Fonts\fa-solid-900.ttf" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Fonts\fa-solid-900.ttf')">
+        <RuntimeRelativePath>Assets\Fonts\fa-solid-900.ttf</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Icons\The_Fletch_Zone_Icon.png" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Icons\The_Fletch_Zone_Icon.png')">
+        <RuntimeRelativePath>Assets\Icons\The_Fletch_Zone_Icon.png</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Meshes\crate.png" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Meshes\crate.png')">
+        <RuntimeRelativePath>Assets\Meshes\crate.png</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Splash\TheFletchZone_Splash.png" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Splash\TheFletchZone_Splash.png')">
+        <RuntimeRelativePath>Assets\Splash\TheFletchZone_Splash.png</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Splash\TFZ_Second.png" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Splash\TFZ_Second.png')">
+        <RuntimeRelativePath>Assets\Splash\TFZ_Second.png</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\arcane.wav" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Audio\arcane.wav')">
+        <RuntimeRelativePath>Assets\Audio\arcane.wav</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\arcane_loop.wav" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Audio\arcane_loop.wav')">
+        <RuntimeRelativePath>Assets\Audio\arcane_loop.wav</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\execute.wav" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Audio\execute.wav')">
+        <RuntimeRelativePath>Assets\Audio\execute.wav</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\flame_loop.wav" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Audio\flame_loop.wav')">
+        <RuntimeRelativePath>Assets\Audio\flame_loop.wav</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\glitch.wav" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Audio\glitch.wav')">
+        <RuntimeRelativePath>Assets\Audio\glitch.wav</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\glitch_loop.wav" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Audio\glitch_loop.wav')">
+        <RuntimeRelativePath>Assets\Audio\glitch_loop.wav</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\ready.wav" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Audio\ready.wav')">
+        <RuntimeRelativePath>Assets\Audio\ready.wav</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Audio\suggestion.wav" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Audio\suggestion.wav')">
+        <RuntimeRelativePath>Assets\Audio\suggestion.wav</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Textures\Normal\Brick Mapping.jpg" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Textures\Normal\Brick Mapping.jpg')">
+        <RuntimeRelativePath>Assets\Textures\Normal\Brick Mapping.jpg</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Textures\Normal\Cracked Brick Mapping.jpg" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Textures\Normal\Cracked Brick Mapping.jpg')">
+        <RuntimeRelativePath>Assets\Textures\Normal\Cracked Brick Mapping.jpg</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+      <_EngineRuntimeAssets Include="$(MSBuildProjectDirectory)\Assets\Textures\Normal\Tile Mapping.jpg" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Textures\Normal\Tile Mapping.jpg')">
+        <RuntimeRelativePath>Assets\Textures\Normal\Tile Mapping.jpg</RuntimeRelativePath>
+      </_EngineRuntimeAssets>
+
+      <_EngineRuntimeScenes Include="$(MSBuildProjectDirectory)\Assets\Scenes\Main.scene" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Scenes\Main.scene')">
+        <RuntimeRelativePath>Assets\Scenes\Main.scene</RuntimeRelativePath>
+      </_EngineRuntimeScenes>
+      <_EngineRuntimeScenes Include="$(MSBuildProjectDirectory)\Assets\Scenes\Vault_Intro.scene" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Scenes\Vault_Intro.scene')">
+        <RuntimeRelativePath>Assets\Scenes\Vault_Intro.scene</RuntimeRelativePath>
+      </_EngineRuntimeScenes>
+      <_EngineRuntimeScenes Include="$(MSBuildProjectDirectory)\Assets\Scenes\Vault_Priority.scene" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Scenes\Vault_Priority.scene')">
+        <RuntimeRelativePath>Assets\Scenes\Vault_Priority.scene</RuntimeRelativePath>
+      </_EngineRuntimeScenes>
+      <_EngineRuntimeScenes Include="$(MSBuildProjectDirectory)\Assets\Scenes\Vault_Traversal.scene" Condition="Exists('$(MSBuildProjectDirectory)\Assets\Scenes\Vault_Traversal.scene')">
+        <RuntimeRelativePath>Assets\Scenes\Vault_Traversal.scene</RuntimeRelativePath>
+      </_EngineRuntimeScenes>
+
+      <_EngineMissingRequiredAssets Include="@(_EngineRequiredAssets)" Condition="!Exists('%(Identity)')" />
+      <_EngineSceneConflicts Include="@(_EngineRuntimeScenes)" Condition="Exists('$(OutDir)%(RuntimeRelativePath)')" />
+      <_EngineSceneCopies Include="@(_EngineRuntimeScenes)" Condition="!Exists('$(OutDir)%(RuntimeRelativePath)')" />
+    </ItemGroup>
+
+    <Warning Text="Required engine runtime asset is missing: '%(Identity)'" Condition="'@(_EngineMissingRequiredAssets)' != ''" />
+    <Warning Text="Existing output scene was not overwritten: '$(OutDir)%(RuntimeRelativePath)'" Condition="'@(_EngineSceneConflicts)' != ''" />
+
+    <MakeDir Directories="$(OutDir)Assets\Fonts;$(OutDir)Assets\Icons;$(OutDir)Assets\Meshes;$(OutDir)Assets\Splash;$(OutDir)Assets\Audio;$(OutDir)Assets\Textures\Normal;$(OutDir)Assets\Scenes" />
+    <Copy
+      SourceFiles="@(_EngineRuntimeAssets)"
+      DestinationFiles="@(_EngineRuntimeAssets->'$(OutDir)%(RuntimeRelativePath)')"
+      SkipUnchangedFiles="true" />
+    <Copy
+      SourceFiles="@(_EngineSceneCopies)"
+      DestinationFiles="@(_EngineSceneCopies->'$(OutDir)%(RuntimeRelativePath)')"
+      SkipUnchangedFiles="true" />
   </Target>
 </Project>

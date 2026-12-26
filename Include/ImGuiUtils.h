@@ -21,6 +21,8 @@ namespace ImGuiUtils {
     ImTextureID LoadTextureFromFile(const char* filename);
     // Releases texture resources retained by the ImGui utility layer.
     void ReleaseAllTextures();
+    // Releases one retained DirectX 12 texture after the caller has synchronized its GPU use.
+    void ReleaseTexture(ImTextureID textureId);
 
 // ----------------------------------------------------------
 // CPU image loader (returns raw pixel data)

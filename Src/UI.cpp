@@ -3327,7 +3327,6 @@ namespace UI {
               }
 
              // Shared editor state
-             extern Engine* g_engineInstance;
              EditorState& editor = ::g_engineInstance->GetEditorState();
 
              auto drawStepFloat = [](const char* label, float& value, float minValue, float maxValue, float step, const char* format)

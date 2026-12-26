@@ -108,6 +108,9 @@
     <ClInclude Include="include\SplashScreen.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Include\SplashSequence.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="Include\SplashWindow.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -486,6 +489,8 @@
     <None Include="docs\RuntimeWorld.md" />
     <None Include="docs\EngineOverview.md" />
     <None Include="docs\SinivaultGameplay.md" />
+    <None Include="shaders\text_ps.hlsl" />
+    <None Include="shaders\text_vs.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <Text Include="TheFletchZoneGameEngine.exe.manifest" />

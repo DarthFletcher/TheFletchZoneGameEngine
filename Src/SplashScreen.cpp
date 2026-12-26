@@ -4,6 +4,8 @@
 #include "ImGuiUtils.h"
 #include <vector>
 #include <format>
+#include <algorithm>
+#include <cmath>
 #include "imgui_impl_dx12_custom.h"
 #include "Graphics.h"
 #include "BootProgress.h"
@@ -13,37 +15,119 @@
 // --------------------------------------------------------------
 namespace SplashScreen
 {
-    static ImTextureID splashTex = 0;         // GPU texture (uploaded later)
+    struct SplashImageRecord
+    {
+        std::string path;
+        unsigned char* pixels = nullptr;
+        int width = 0;
+        int height = 0;
+        int channels = 0;
+        ImTextureID texture = 0;
+        bool uploaded = false;
+    };
+
+    static Splash::SplashSequence s_sequence;
+    static std::vector<SplashImageRecord> s_images;
+    static std::size_t s_currentImage = 0;
     static std::string statusMessage;         // Status text below splash
-
-    static unsigned char* cpuPixels = nullptr;
-    static int cpuWidth = 0;
-    static int cpuHeight = 0;
-    static int cpuChannels = 0;
-
-    static bool gpuUploaded = false;
     static float splashRemaining = 0.0f; // For future fade-out effect
 
     enum class SplashState
     {
-        Boot,
-        WaitingForGPU,
+        ImageLoadingPending,
+        ImageDecoded,
+        GPUUploadPending,
+        ImageReady,
+        PermanentlyUnavailable,
+        ProceduralFallback,
         FadingOut,
-        Done
+        Completed
     };
 
-    static SplashState s_state = SplashState::Boot;
+    static constexpr float kProgressCatchUpRate = 2.5f;
+    static SplashState s_state = SplashState::ImageLoadingPending;
     static float s_fadeAlpha = 1.0f;
+    static float s_displayedProgress = 0.0f;
 
     static float s_minShowTime = 0.0f;
-    static float s_elapsedSinceShow = 0.0f;
+    static double s_elapsedSinceShow = 0.0;
 
     static bool s_statusExplicit = false;    // Track explicit status text
     static bool s_showRequested = false;
     static bool s_finishRequested = false;
+    static bool s_failureLogged = false;
+    static bool s_fallbackLogged = false;
+    static bool s_completionLogged = false;
+    static bool s_renderUnavailableLogged = false;
+    static int s_lastUpdatedImGuiFrame = -1;
+    static int s_lastUploadAttemptImGuiFrame = -1;
+
+    static void AdvanceDisplayedProgress(float dt)
+    {
+        const float actualProgress = std::clamp(Boot::GetProgress().overall, 0.0f, 1.0f);
+        s_displayedProgress = std::clamp(s_displayedProgress, 0.0f, actualProgress);
+
+        const float elapsed = (std::max)(dt, 0.0f);
+        const float blend = 1.0f - std::exp(-kProgressCatchUpRate * elapsed);
+        s_displayedProgress += (actualProgress - s_displayedProgress) * blend;
+        s_displayedProgress = std::clamp(s_displayedProgress, 0.0f, actualProgress);
+    }
+
+    // Synchronizes the active stable sequence slot with its independently owned CPU/GPU image record.
+    static bool SyncCurrentImage()
+    {
+        const auto slot = s_sequence.CurrentSlot();
+        if (!slot || *slot >= s_images.size())
+            return false;
+        s_currentImage = *slot;
+        return true;
+    }
 
     static void DrawCenteredSplashImage(ImGuiViewport* vp, float alpha);
     static void DrawRecommendedSplashLayout(ImGuiViewport* vp, float alpha);
+    static void DrawFallbackSplash(ImGuiViewport* vp, float alpha);
+
+    static void ActivateFallback(const char* reason)
+    {
+        if (s_state == SplashState::ProceduralFallback)
+            return;
+
+        s_state = SplashState::ProceduralFallback;
+        if (!s_fallbackLogged)
+        {
+            Logger::Log(LogLevel::Warning, std::format("⚠️ Splash: procedural fallback activated ({})", reason));
+            s_fallbackLogged = true;
+        }
+    }
+
+    // Decodes one ordered splash slot into caller-owned CPU memory and marks the slot available only when decoding succeeds.
+    static bool LoadSplashImage(const char* imagePath)
+    {
+        SplashImageRecord image;
+        image.path = imagePath ? imagePath : "";
+        const std::size_t slot = s_sequence.AddImage(image.path);
+        image.pixels = image.path.empty() ? nullptr : ImGuiUtils::LoadImageCPU(
+            image.path.c_str(), image.width, image.height, image.channels);
+
+        const bool valid = image.pixels && image.width > 0 && image.height > 0 && image.channels > 0;
+        if (valid)
+        {
+            s_sequence.MarkAvailable(slot);
+            Logger::Log(LogLevel::Info, std::format("✅ Splash image decoded: '{}' {}x{} ({} channels)",
+                image.path, image.width, image.height, image.channels));
+        }
+        else
+        {
+            if (image.pixels)
+                ImGuiUtils::FreeCPUImage(image.pixels);
+            image.pixels = nullptr;
+            s_sequence.MarkUnavailable(slot);
+            Logger::Log(LogLevel::Warning, std::format("⚠️ Splash image unavailable or corrupted: '{}'", image.path));
+        }
+
+        s_images.push_back(std::move(image));
+        return valid;
+    }
 
     // --------------------------------------------------------------
     // 1. CPU-ONLY load (safe during early engine init)
@@ -52,24 +136,40 @@ namespace SplashScreen
     {
         Logger::Log(LogLevel::Info, "🖼 SplashScreen::Initialize (CPU decode only)");
 
-        cpuPixels = ImGuiUtils::LoadImageCPU(imagePath, cpuWidth, cpuHeight, cpuChannels);
-
-        if (!cpuPixels)
+        if (std::any_of(s_images.begin(), s_images.end(), [](const SplashImageRecord& image)
+            { return image.texture != 0; }))
+            Graphics::GetInstance().FlushGPU();
+        for (SplashImageRecord& image : s_images)
         {
-            Logger::Log(LogLevel::Error,
-                std::format("❌ Failed to load splash image '{}'", imagePath));
+            if (image.pixels)
+                ImGuiUtils::FreeCPUImage(image.pixels);
+            if (image.texture)
+                ImGuiUtils::ReleaseTexture(image.texture);
+        }
+        s_images.clear();
+        s_sequence = Splash::SplashSequence{};
+        s_currentImage = 0;
+
+        const bool primaryReady = LoadSplashImage(imagePath);
+        const bool secondaryReady = LoadSplashImage("Assets/Splash/TFZ_Second.png");
+        if (!primaryReady && !secondaryReady)
+        {
+            s_state = SplashState::PermanentlyUnavailable;
+            s_failureLogged = true;
+            ActivateFallback("all splash images are unavailable");
             return false;
         }
 
-        Logger::Log(LogLevel::Info,
-            std::format("✅ Splash image decoded: {}x{} ({} channels)",
-                cpuWidth, cpuHeight, cpuChannels));
-
-        gpuUploaded = false;
-        splashTex = 0;
-
-        s_state = SplashState::Boot;
+        s_sequence.SelectNextAvailable();
+        s_state = SplashState::ImageDecoded;
         s_fadeAlpha = 1.0f;
+        s_displayedProgress = 0.0f;
+        s_failureLogged = false;
+        s_fallbackLogged = false;
+        s_completionLogged = false;
+        s_renderUnavailableLogged = false;
+        s_lastUpdatedImGuiFrame = -1;
+        s_lastUploadAttemptImGuiFrame = -1;
 
         return true;
     }
@@ -79,22 +179,29 @@ namespace SplashScreen
     // --------------------------------------------------------------
     void EnsureGPUTexture()
     {
-        auto& gfx = Graphics::GetInstance();
+        if (!s_showRequested || s_state == SplashState::FadingOut || s_sequence.IsFrozen())
+            return;
 
-        // Detect the common failure mode: splashTex accidentally points at the ImGui font atlas SRV.
-        // In that case, force a re-upload/recreate.
+        const auto candidate = s_sequence.NextUploadCandidate();
+        if (!candidate)
+        {
+            if (s_sequence.AvailableCount() == 0)
+                ActivateFallback("no decoded splash images remain");
+            return;
+        }
+        SplashImageRecord& image = s_images[*candidate];
+
+        if (ImGui::GetCurrentContext())
+        {
+            const int frame = ImGui::GetFrameCount();
+            if (frame == s_lastUploadAttemptImGuiFrame)
+                return;
+            s_lastUploadAttemptImGuiFrame = frame;
+        }
+
         ImTextureID fontTex = 0;
         if (ImGui::GetCurrentContext())
             fontTex = ImGui::GetIO().Fonts ? ImGui::GetIO().Fonts->TexID : 0;
-
-        if (splashTex && fontTex && splashTex == fontTex)
-        {
-            Logger::Log(LogLevel::Warning, std::format(
-                "⚠️ SplashScreen::EnsureGPUTexture() - splashTex matches font TexID (0x{:016X}). Forcing re-upload.",
-                (uint64_t)splashTex));
-            splashTex = 0;
-            gpuUploaded = false;
-        }
 
          static double s_lastEnterLog = -1000.0;
          const double nowEnter = ImGui::GetCurrentContext() ? ImGui::GetTime() : 0.0;
@@ -103,22 +210,28 @@ namespace SplashScreen
              s_lastEnterLog = nowEnter;
              Logger::Log(LogLevel::Info, std::format(
                  "🧪 SplashScreen::EnsureGPUTexture() enter | gpuUploaded={} splashTex=0x{:016X} fontTex=0x{:016X} cpuPixels={} imguiCtx={}",
-                 gpuUploaded ? 1 : 0,
-                 (uint64_t)splashTex,
+                  image.uploaded ? 1 : 0,
+                  (uint64_t)image.texture,
                  (uint64_t)fontTex,
-                 (void*)cpuPixels,
+                  (void*)image.pixels,
                  (void*)ImGui::GetCurrentContext()));
          }
 
-         if (gpuUploaded)
-             return;
-
-         if (!cpuPixels)
+        if (!image.pixels)
          {
-             Logger::Log(LogLevel::Error,
-                 "❌ SplashScreen::EnsureGPUTexture() - No CPU pixel data loaded!");
+               s_sequence.MarkUnavailable(*candidate);
+               if (s_sequence.AvailableCount() == 0)
+                  ActivateFallback("all splash images are unavailable");
              return;
          }
+
+        if (!s_sequence.BeginUploadAttempt(*candidate))
+          {
+               s_sequence.MarkUnavailable(*candidate);
+               if (s_sequence.AvailableCount() == 0)
+                   ActivateFallback("GPU texture upload retry limit reached");
+              return;
+          }
 
          // Do not hard-gate on IsUploadReady here. The upload path uses its own temporary
          // command allocator/list and CreateTextureFromMemory() validates DX12 objects.
@@ -129,41 +242,61 @@ namespace SplashScreen
              s_lastAttemptLog = now;
              Logger::Log(LogLevel::Info,
                  std::format("🔼 SplashScreen::EnsureGPUTexture() - attempting upload {}x{} (channels={})",
-                     cpuWidth, cpuHeight, cpuChannels));
+                      image.width, image.height, image.channels));
          }
 
          ImTextureID tex = ImGuiUtils::CreateTextureFromMemory(
-             cpuPixels,
-             cpuWidth,
-             cpuHeight,
-             cpuChannels);
+              image.pixels,
+              image.width,
+              image.height,
+              image.channels);
 
          Logger::Log(LogLevel::Info,
              std::format("🧪 SplashScreen::EnsureGPUTexture() - CreateTextureFromMemory returned 0x{:016X}", (uint64_t)tex));
 
          if (!tex)
          {
-             Logger::Log(LogLevel::Error,
-                 "❌ SplashScreen::EnsureGPUTexture() - CreateTextureFromMemory returned null ImTextureID");
+              if (!s_failureLogged)
+              {
+                  Logger::Log(LogLevel::Warning,
+                      "⚠️ Splash: recoverable GPU texture upload failure");
+                  s_failureLogged = true;
+              }
+                const auto* sequenceImage = s_sequence.GetImage(*candidate);
+                if (sequenceImage && sequenceImage->uploadAttempts >= Splash::SplashSequence::MaxUploadAttempts)
+               {
+                    s_sequence.MarkUnavailable(*candidate);
+                    if (s_sequence.AvailableCount() == 0)
+                       ActivateFallback("GPU texture upload failed for all images");
+               }
              return;
          }
 
          if (fontTex && tex == fontTex)
          {
-             Logger::Log(LogLevel::Error, std::format(
-                 "❌ SplashScreen::EnsureGPUTexture() - allocator returned FONT TexID (0x{:016X}) for splash. Will retry next frame.",
+              Logger::Log(LogLevel::Warning, std::format(
+                  "⚠️ Splash: descriptor allocation returned FONT TexID (0x{:016X})",
                  (uint64_t)tex));
-             // Keep gpuUploaded=false so we retry.
-             splashTex = 0;
+              image.texture = 0;
+              const auto* sequenceImage = s_sequence.GetImage(*candidate);
+              if (sequenceImage && sequenceImage->uploadAttempts >= Splash::SplashSequence::MaxUploadAttempts)
+              {
+                  s_sequence.MarkUnavailable(*candidate);
+                  if (s_sequence.AvailableCount() == 0)
+                      ActivateFallback("descriptor allocation failed for all images");
+              }
              return;
          }
 
-         splashTex = tex;
-         gpuUploaded = true;
+          image.texture = tex;
+          image.uploaded = true;
+          s_sequence.MarkReady(*candidate);
+          if (s_sequence.CurrentSlot() == candidate)
+              s_state = SplashState::ImageReady;
 
          Logger::Log(LogLevel::Info,
              std::format("✅ SplashScreen::EnsureGPUTexture() - Texture uploaded (TexID = 0x{:016X})",
-                 (uint64_t)splashTex));
+                  (uint64_t)image.texture));
      }
 
     // --------------------------------------------------------------
@@ -186,18 +319,43 @@ namespace SplashScreen
         if (!IsVisible())
             return;
 
+        if (!ImGui::GetCurrentContext())
+        {
+            s_state = SplashState::Completed;
+            if (!s_renderUnavailableLogged)
+            {
+                Logger::Log(LogLevel::Warning, "⚠️ Splash skipped: rendering infrastructure is unavailable.");
+                s_renderUnavailableLogged = true;
+            }
+            return;
+        }
+
         ImGuiViewport* vp = ImGui::GetMainViewport();
         if (!vp)
+        {
+            s_state = SplashState::Completed;
+            if (!s_renderUnavailableLogged)
+            {
+                Logger::Log(LogLevel::Warning, "⚠️ Splash skipped: rendering infrastructure is unavailable.");
+                s_renderUnavailableLogged = true;
+            }
             return;
+        }
 
         const float alpha = (s_state == SplashState::FadingOut) ? s_fadeAlpha : 1.0f;
-        DrawRecommendedSplashLayout(vp, alpha);
+        if (s_state == SplashState::ProceduralFallback || s_state == SplashState::PermanentlyUnavailable ||
+            (s_state == SplashState::FadingOut &&
+                (s_currentImage >= s_images.size() || !s_images[s_currentImage].uploaded)))
+            DrawFallbackSplash(vp, alpha);
+        else
+            DrawRecommendedSplashLayout(vp, alpha);
     }
 
     static void DrawCenteredSplashImage(ImGuiViewport* vp, float alpha)
     {
-        if (!vp || !splashTex)
+        if (!vp || s_currentImage >= s_images.size() || !s_images[s_currentImage].texture)
             return;
+        SplashImageRecord& image = s_images[s_currentImage];
 
         // Diagnostics: if we are drawing but see the font circle, the issue is likely shader/PSO sampling
         // or SRV contents being overwritten (not TexID equality). Log occasionally.
@@ -213,10 +371,10 @@ namespace SplashScreen
 
                 Logger::Log(LogLevel::Info, std::format(
                     "🖼️ SplashDraw | splashTex=0x{:016X} fontTex=0x{:016X} cpuSize={}x{} vpSize=({:.0f},{:.0f}) alpha={:.2f}",
-                    (uint64_t)splashTex,
+                    (uint64_t)image.texture,
                     (uint64_t)fontTex,
-                    cpuWidth,
-                    cpuHeight,
+                    image.width,
+                    image.height,
                     vp->Size.x,
                     vp->Size.y,
                     alpha));
@@ -232,7 +390,7 @@ namespace SplashScreen
             return;
 
         const float targetHeight = screen.y * 0.70f;
-        const float aspect = (cpuHeight > 0) ? ((float)cpuWidth / (float)cpuHeight) : 1.0f;
+        const float aspect = (image.height > 0) ? ((float)image.width / (float)image.height) : 1.0f;
         const float targetWidth = targetHeight * aspect;
 
         const float x0 = (screen.x - targetWidth) * 0.5f;
@@ -242,7 +400,7 @@ namespace SplashScreen
         const ImU32 tint = IM_COL32(255, 255, 255, (int)(std::clamp(alpha, 0.0f, 1.0f) * 255.0f));
 
         draw->AddImage(
-            splashTex,
+            image.texture,
             pos,
             ImVec2(pos.x + targetWidth, pos.y + targetHeight),
             ImVec2(0, 0),
@@ -262,8 +420,9 @@ namespace SplashScreen
 
     static void DrawCoverSplashImage(ImGuiViewport* vp, float alpha)
     {
-        if (!vp || !splashTex)
+        if (!vp || s_currentImage >= s_images.size() || !s_images[s_currentImage].texture)
             return;
+        SplashImageRecord& image = s_images[s_currentImage];
 
         ImDrawList* draw = ImGui::GetBackgroundDrawList(vp);
         if (!draw)
@@ -274,7 +433,7 @@ namespace SplashScreen
         if (screenSize.x <= 1.0f || screenSize.y <= 1.0f)
             return;
 
-        const float imageAspect = (cpuHeight > 0) ? (static_cast<float>(cpuWidth) / static_cast<float>(cpuHeight)) : 1.0f;
+        const float imageAspect = (image.height > 0) ? (static_cast<float>(image.width) / static_cast<float>(image.height)) : 1.0f;
         const float screenAspect = screenSize.x / screenSize.y;
 
         ImVec2 uvMin(0.0f, 0.0f);
@@ -297,7 +456,7 @@ namespace SplashScreen
         const float clampedAlpha = std::clamp(alpha, 0.0f, 1.0f);
         const ImU32 tint = IM_COL32(255, 255, 255, static_cast<int>(clampedAlpha * 255.0f));
         draw->AddImage(
-            splashTex,
+            image.texture,
             screenPos,
             ImVec2(screenPos.x + screenSize.x, screenPos.y + screenSize.y),
             uvMin,
@@ -362,12 +521,13 @@ namespace SplashScreen
 
         // Logo block (use splashTex if ready, otherwise placeholder text)
         const float logoH = 150.0f;
-        if (splashTex)
+        if (s_currentImage < s_images.size() && s_images[s_currentImage].texture)
         {
-            const float aspect = (cpuHeight > 0) ? ((float)cpuWidth / (float)cpuHeight) : 1.0f;
+            const SplashImageRecord& image = s_images[s_currentImage];
+            const float aspect = (image.height > 0) ? ((float)image.width / (float)image.height) : 1.0f;
             const float logoW = (std::min)(panelW - 80.0f, logoH * aspect);
             ImGui::SetCursorPosX((panelW - logoW) * 0.5f);
-            ImGui::Image(splashTex, ImVec2(logoW, logoH), ImVec2(0, 0), ImVec2(1, 1),
+            ImGui::Image(image.texture, ImVec2(logoW, logoH), ImVec2(0, 0), ImVec2(1, 1),
                 ImVec4(1, 1, 1, std::clamp(alpha, 0.0f, 1.0f)));
         }
         else
@@ -420,13 +580,51 @@ namespace SplashScreen
             const float totalW = barW + 10.0f + pctW;
             ImGui::SetCursorPosX((panelW - totalW) * 0.5f);
 
-            const float p = std::clamp(b.overall, 0.0f, 1.0f);
+            const float p = s_displayedProgress;
             ImGui::ProgressBar(p, ImVec2(barW, barH), "");
             ImGui::SameLine(0.0f, 10.0f);
             ImGui::Text("%d%%", (int)std::round(p * 100.0f));
         }
 
         ImGui::End();
+    }
+
+    static void DrawFallbackSplash(ImGuiViewport* vp, float alpha)
+    {
+        if (!vp || !ImGui::GetCurrentContext())
+            return;
+
+        const ImVec2 min = vp->Pos;
+        const ImVec2 max(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y);
+        ImDrawList* draw = ImGui::GetForegroundDrawList(vp);
+        if (!draw)
+            return;
+
+        const int a = static_cast<int>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f);
+        draw->AddRectFilled(min, max, IM_COL32(0, 0, 0, a));
+
+        const char* title = "THE FLETCH ZONE";
+        const char* subtitle = "Game Engine";
+        const ImVec2 center((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+        const ImVec2 titleSize = ImGui::CalcTextSize(title);
+        const ImVec2 subtitleSize = ImGui::CalcTextSize(subtitle);
+        const ImU32 white = IM_COL32(255, 255, 255, a);
+        const ImU32 orange = IM_COL32(255, 160, 64, a);
+        draw->AddText(ImVec2(center.x - titleSize.x * 0.5f, center.y - 48.0f), white, title);
+        draw->AddText(ImVec2(center.x - subtitleSize.x * 0.5f, center.y - 20.0f), orange, subtitle);
+
+        const BootProgress& b = Boot::GetProgress();
+        const std::string message = !statusMessage.empty() ? statusMessage : b.status;
+        if (!message.empty())
+        {
+            const ImVec2 messageSize = ImGui::CalcTextSize(message.c_str());
+            draw->AddText(ImVec2(center.x - messageSize.x * 0.5f, center.y + 36.0f), white, message.c_str());
+        }
+
+        const float barW = (std::min)(360.0f, vp->Size.x - 80.0f);
+        const ImVec2 barMin(center.x - barW * 0.5f, center.y + 72.0f);
+        draw->AddRectFilled(barMin, ImVec2(barMin.x + barW, barMin.y + 8.0f), IM_COL32(55, 55, 55, a));
+        draw->AddRectFilled(barMin, ImVec2(barMin.x + barW * s_displayedProgress, barMin.y + 8.0f), orange);
     }
 
     // --------------------------------------------------------------
@@ -436,24 +634,40 @@ namespace SplashScreen
     {
         Logger::Log(LogLevel::Info, "🧼 SplashScreen::Shutdown");
 
-        if (cpuPixels)
+        const bool hasGpuResources = std::any_of(s_images.begin(), s_images.end(), [](const SplashImageRecord& image)
         {
-            ImGuiUtils::FreeCPUImage(cpuPixels);
-            cpuPixels = nullptr;
-        }
+            return image.texture != 0;
+        });
+        if (hasGpuResources)
+            Graphics::GetInstance().FlushGPU();
 
-        splashTex = 0;
-        gpuUploaded = false;
+        for (SplashImageRecord& image : s_images)
+        {
+            if (image.pixels)
+                ImGuiUtils::FreeCPUImage(image.pixels);
+            if (image.texture)
+                ImGuiUtils::ReleaseTexture(image.texture);
+        }
+        s_images.clear();
+        s_sequence = Splash::SplashSequence{};
+        s_currentImage = 0;
         statusMessage.clear();
 
-        s_state = SplashState::Boot;
+        s_state = SplashState::ImageLoadingPending;
         s_fadeAlpha = 1.0f;
+        s_displayedProgress = 0.0f;
         splashRemaining = 0.0f;
         s_minShowTime = 0.0f;
         s_elapsedSinceShow = 0.0f;
         s_statusExplicit = false;
         s_showRequested = false;
         s_finishRequested = false;
+        s_failureLogged = false;
+        s_fallbackLogged = false;
+        s_completionLogged = false;
+        s_renderUnavailableLogged = false;
+        s_lastUpdatedImGuiFrame = -1;
+        s_lastUploadAttemptImGuiFrame = -1;
     }
 
 	// --------------------------------------------------------------
@@ -471,9 +685,30 @@ namespace SplashScreen
         s_finishRequested = false;
 
         // Reset splash state for a new showing.
-        s_state = SplashState::Boot;
+        s_sequence.ResetPresentation();
+        for (std::size_t slot = 0; slot < s_images.size(); ++slot)
+        {
+            const SplashImageRecord& image = s_images[slot];
+            if (image.pixels && image.width > 0 && image.height > 0)
+            {
+                s_sequence.MarkAvailable(slot);
+                if (image.uploaded)
+                    s_sequence.MarkReady(slot);
+            }
+            else
+                s_sequence.MarkUnavailable(slot);
+        }
+        s_sequence.SelectNextAvailable();
+        SyncCurrentImage();
+        if (s_sequence.AvailableCount() == 0)
+            s_state = SplashState::ProceduralFallback;
+        else
+            s_state = s_images[s_currentImage].uploaded ? SplashState::ImageReady : SplashState::GPUUploadPending;
         s_fadeAlpha = 1.0f;
+        s_displayedProgress = 0.0f;
         s_elapsedSinceShow = 0.0f;
+        s_lastUpdatedImGuiFrame = -1;
+        s_lastUploadAttemptImGuiFrame = -1;
 
         // Do not clear the user-provided status; just mark it as explicit if it's already set.
         if (!statusMessage.empty())
@@ -500,48 +735,74 @@ namespace SplashScreen
     bool IsVisible()
     {
         // Visible for all states except Done.
-        return s_state != SplashState::Done;
+        return s_state != SplashState::Completed;
     }
 
 	// Update the splash screen state machine. Should be called every frame with the delta time since last update.
     void Update(float dt)
     {
         // If nobody requested splash to show, treat as finished.
-        if (!s_showRequested)
+        if (!s_showRequested || s_state == SplashState::Completed)
         {
-            s_state = SplashState::Done;
+            s_state = SplashState::Completed;
             return;
         }
 
-        auto& gfx = Graphics::GetInstance();
+        if (!ImGui::GetCurrentContext())
+        {
+            s_state = SplashState::Completed;
+            return;
+        }
 
-        s_elapsedSinceShow += dt;
+        // Graphics::BeginFrame and Engine::GameLoop both reach this function.
+        // Advance presentation time only once for each rendered ImGui frame.
+        const int frame = ImGui::GetFrameCount();
+        if (frame == s_lastUpdatedImGuiFrame || !s_sequence.PrepareFrame(static_cast<std::uint64_t>(frame)))
+            return;
+        s_lastUpdatedImGuiFrame = frame;
+        AdvanceDisplayedProgress(dt);
+
+        s_elapsedSinceShow += (std::max)(static_cast<double>(dt), 0.0);
+        if (!s_sequence.IsFrozen() &&
+            s_sequence.SelectByElapsedTime(s_elapsedSinceShow, static_cast<double>(s_minShowTime)))
+        {
+            SyncCurrentImage();
+        }
+
+        EnsureGPUTexture();
+        if (s_state != SplashState::ProceduralFallback && s_state != SplashState::FadingOut &&
+            s_state != SplashState::Completed && SyncCurrentImage())
+            s_state = s_images[s_currentImage].uploaded ? SplashState::ImageReady : SplashState::GPUUploadPending;
 
         switch (s_state)
         {
-        case SplashState::Boot:
+        case SplashState::ImageLoadingPending:
             if (!s_statusExplicit && statusMessage.empty())
                 statusMessage = "Kindling the Black Flame...";
-            s_state = SplashState::WaitingForGPU;
+            s_state = s_sequence.AvailableCount() > 0 ? SplashState::GPUUploadPending : SplashState::ProceduralFallback;
             break;
 
-        case SplashState::WaitingForGPU:
+        case SplashState::ImageDecoded:
+            s_state = SplashState::GPUUploadPending;
+            break;
+
+        case SplashState::GPUUploadPending:
         {
             if (!s_statusExplicit && (statusMessage.empty() || statusMessage == "Kindling the Black Flame..."))
                 statusMessage = "Binding render sigils...";
 
-            // Always call EnsureGPUTexture() so it can log/attempt/defers safely.
-            // (EnsureGPUTexture() internally gates on IsUploadReady and throttles logs.)
-            EnsureGPUTexture();
-
             // Only advance to fading if the texture actually uploaded.
-            if (gpuUploaded && splashTex)
+            if ((s_currentImage < s_images.size() && s_images[s_currentImage].uploaded) ||
+                s_state == SplashState::ProceduralFallback ||
+                s_state == SplashState::PermanentlyUnavailable)
             {
                 // Only finish (fade out) if the app requested it.
                 if (s_finishRequested && s_elapsedSinceShow >= s_minShowTime)
                 {
                     if (!s_statusExplicit)
                         statusMessage.clear();
+                    s_displayedProgress = std::clamp(Boot::GetProgress().overall, 0.0f, 1.0f);
+                    s_sequence.FreezeSelection();
                     s_state = SplashState::FadingOut;
                 }
             }
@@ -554,12 +815,28 @@ namespace SplashScreen
             if (s_fadeAlpha <= 0.0f)
             {
                 s_fadeAlpha = 0.0f;
-                s_state = SplashState::Done;
+                s_state = SplashState::Completed;
+                if (!s_completionLogged)
+                {
+                    Logger::Log(LogLevel::Info, "✅ Splash completed.");
+                    s_completionLogged = true;
+                }
             }
             break;
         }
 
-        case SplashState::Done:
+        case SplashState::ImageReady:
+        case SplashState::ProceduralFallback:
+        case SplashState::PermanentlyUnavailable:
+            if (s_finishRequested && s_elapsedSinceShow >= s_minShowTime)
+            {
+                s_displayedProgress = std::clamp(Boot::GetProgress().overall, 0.0f, 1.0f);
+                s_sequence.FreezeSelection();
+                s_state = SplashState::FadingOut;
+            }
+            break;
+
+        case SplashState::Completed:
             break;
         }
     }
@@ -567,7 +844,7 @@ namespace SplashScreen
 	// Returns true if the splash screen has finished and should no longer be drawn.
     bool IsFinished()
     {
-        return s_state == SplashState::Done;
+        return s_state == SplashState::Completed;
     }
 
 	// Draw the splash screen. Should be called every frame if IsVisible() returns true.
@@ -578,6 +855,6 @@ namespace SplashScreen
             return;
 
         const float alpha = (s_state == SplashState::FadingOut) ? s_fadeAlpha : 1.0f;
-        DrawRecommendedSplashLayout(vp, alpha);
+        Render();
     }
 }
