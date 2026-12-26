@@ -9,6 +9,8 @@ namespace SplashScreen
 
     bool Initialize(const char* imagePath);
     void SetStatusText(const char* text);
+    // Draw the Options submenu for next-launch settings.
+    void DrawStartupMenu();
     void Render();
     void Shutdown();
     void ShowForSeconds(float seconds);

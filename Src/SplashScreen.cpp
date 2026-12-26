@@ -9,12 +9,133 @@
 #include "imgui_impl_dx12_custom.h"
 #include "Graphics.h"
 #include "BootProgress.h"
+#include "SplashPreferences.h"
+#include <Windows.h>
+#include <filesystem>
+#include <fstream>
+#include <locale>
+#include <random>
 
 // --------------------------------------------------------------
 // Internal CPU-side storage
 // --------------------------------------------------------------
 namespace SplashScreen
 {
+    static Splash::Preferences s_bootPreferences;
+
+    // Keep startup preferences outside scene files and the engine installation.
+    static std::filesystem::path PreferencesPath()
+    {
+        wchar_t root[32768]{};
+        const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", root, 32768);
+        if (!length || length >= 32768)
+            return {};
+        return std::filesystem::path(root) / L"TFZ Engine" / L"Splash.cfg";
+    }
+
+    // Missing or unreadable settings should never prevent editor startup.
+    static Splash::Preferences LoadPreferences()
+    {
+        try
+        {
+            std::ifstream input(PreferencesPath());
+            input.imbue(std::locale::classic());
+            return Splash::Preferences::Read(input);
+        }
+        catch (...) { return {}; }
+    }
+
+    // Replace the old file only after the new record has been written and closed.
+    static bool SavePreferences(const Splash::Preferences& p)
+    {
+        try
+        {
+            const auto path = PreferencesPath();
+            if (path.empty() || !p.Valid())
+                return false;
+            std::filesystem::create_directories(path.parent_path());
+            auto temp = path;
+            temp += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+            std::ofstream output(temp, std::ios::trunc);
+            output.imbue(std::locale::classic());
+            p.Write(output);
+            output.close();
+            if (output && MoveFileExW(temp.c_str(), path.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+                return true;
+            DeleteFileW(temp.c_str());
+        }
+        catch (...) {}
+        return false;
+    }
+
+    static bool DrawSplashTimingControl(const char* label, float& value, float minValue, float maxValue, float step)
+    {
+        bool changed = false;
+        ImGui::PushID(label);
+        ImGui::TextUnformatted(label);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("-"))
+        {
+            value = (std::max)(minValue, value - step);
+            changed = true;
+        }
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(96.0f);
+        const float previousValue = value;
+        const bool inputChanged = ImGui::InputFloat("##value", &value, 0.0f, 0.0f, "%.2f s");
+        if (!std::isfinite(value))
+            value = previousValue;
+        else
+        {
+            value = std::clamp(value, minValue, maxValue);
+            changed = inputChanged || changed;
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("+"))
+        {
+            value = (std::min)(maxValue, value + step);
+            changed = true;
+        }
+        ImGui::PopID();
+        return changed;
+    }
+
+    // Edit next-launch settings independently from the currently presented splash.
+    void DrawStartupMenu()
+    {
+        if (!ImGui::BeginMenu("Startup"))
+            return;
+        if (ImGui::BeginMenu("Splash Screen"))
+        {
+            static auto draft = s_bootPreferences;
+            static const char* result = "";
+            ImGui::TextDisabled("Changes apply on next launch");
+            bool changed = ImGui::Checkbox("Enable splash screen", &draft.enabled);
+            ImGui::BeginDisabled(!draft.enabled);
+            const char* modes[] = { "Single (primary)", "Sequential", "Random (one image)" };
+            changed |= ImGui::Combo("Playback", &draft.mode, modes, 3);
+            changed |= DrawSplashTimingControl("Minimum display", draft.minimum, 0.25f, 15.0f, 0.25f);
+            changed |= DrawSplashTimingControl("Fade duration", draft.fade, 0.1f, 5.0f, 0.05f);
+            changed |= ImGui::Checkbox("Loading bar", &draft.progress);
+            changed |= ImGui::Checkbox("Status messages", &draft.status);
+            ImGui::EndDisabled();
+            if (ImGui::Button("Reset to defaults"))
+            {
+                draft = {};
+                changed = true;
+            }
+            if (changed)
+                result = "Unsaved changes";
+            ImGui::SameLine();
+            if (ImGui::Button("Save settings"))
+                result = SavePreferences(draft) ? "Saved for next launch" : "Save failed";
+            ImGui::TextUnformatted(result);
+            ImGui::EndMenu();
+        }
+        ImGui::EndMenu();
+    }
+
     struct SplashImageRecord
     {
         std::string path;
@@ -150,8 +271,22 @@ namespace SplashScreen
         s_sequence = Splash::SplashSequence{};
         s_currentImage = 0;
 
-        const bool primaryReady = LoadSplashImage(imagePath);
-        const bool secondaryReady = LoadSplashImage("Assets/Splash/TFZ_Second.png");
+        s_bootPreferences = LoadPreferences();
+        s_minShowTime = s_bootPreferences.minimum;
+        if (!s_bootPreferences.enabled)
+        {
+            s_showRequested = false;
+            s_state = SplashState::Completed;
+            return true; // Intentionally skipped. No recovery presentation needed.
+        }
+
+        // Pick once per startup. Keep the other slot available for decode/upload recovery.
+        const char* secondary = "Assets/Splash/TFZ_Second.png";
+        std::minstd_rand rng(static_cast<unsigned>(GetTickCount64() ^ GetCurrentProcessId()));
+        const bool reverse = s_bootPreferences.mode == Splash::Preferences::RandomOne &&
+            std::bernoulli_distribution{ 0.5 }(rng);
+        const bool primaryReady = LoadSplashImage(reverse ? secondary : imagePath);
+        const bool secondaryReady = LoadSplashImage(reverse ? imagePath : secondary);
         if (!primaryReady && !secondaryReady)
         {
             s_state = SplashState::PermanentlyUnavailable;
@@ -182,6 +317,10 @@ namespace SplashScreen
         if (!s_showRequested || s_state == SplashState::FadingOut || s_sequence.IsFrozen())
             return;
 
+        // A standby image only needs an upload if the selected image fails.
+        if (s_bootPreferences.mode != Splash::Preferences::Sequential &&
+            s_currentImage < s_images.size() && s_images[s_currentImage].uploaded)
+            return;
         const auto candidate = s_sequence.NextUploadCandidate();
         if (!candidate)
         {
@@ -407,7 +546,7 @@ namespace SplashScreen
             ImVec2(1, 1),
             tint);
 
-        if (!statusMessage.empty())
+        if (s_bootPreferences.status && !statusMessage.empty())
         {
             const float textY = pos.y + targetHeight + 20.0f;
             const ImVec2 textSize = ImGui::CalcTextSize(statusMessage.c_str());
@@ -554,7 +693,7 @@ namespace SplashScreen
         const float linesH = 120.0f;
         ImGui::SetCursorPosX((panelW - linesW) * 0.5f);
         ImGui::BeginChild("TFZ_SplashLines", ImVec2(linesW, linesH), false, ImGuiWindowFlags_NoScrollbar);
-        if (!lines.empty())
+        if (s_bootPreferences.status && !lines.empty())
         {
             // Show only the last few lines to avoid overflowing the panel.
             const int maxLines = 5;
@@ -563,7 +702,7 @@ namespace SplashScreen
             for (int i = start; i < lineCount; ++i)
                 ImGui::TextUnformatted(lines[(size_t)i].text.c_str());
         }
-        else if (!b.status.empty())
+        else if (s_bootPreferences.status && !b.status.empty())
         {
             ImGui::TextUnformatted(b.status.c_str());
         }
@@ -573,6 +712,7 @@ namespace SplashScreen
 
         // Progress bar: centered, with percent on the right (like mock)
         // NOTE: ensure we draw only one bar (the centered one).
+        if (s_bootPreferences.progress)
         {
             const float barH = 18.0f;
             const float barW = (std::min)(320.0f, panelW - 140.0f);
@@ -615,12 +755,14 @@ namespace SplashScreen
 
         const BootProgress& b = Boot::GetProgress();
         const std::string message = !statusMessage.empty() ? statusMessage : b.status;
-        if (!message.empty())
+        if (s_bootPreferences.status && !message.empty())
         {
             const ImVec2 messageSize = ImGui::CalcTextSize(message.c_str());
             draw->AddText(ImVec2(center.x - messageSize.x * 0.5f, center.y + 36.0f), white, message.c_str());
         }
 
+        if (!s_bootPreferences.progress)
+            return;
         const float barW = (std::min)(360.0f, vp->Size.x - 80.0f);
         const ImVec2 barMin(center.x - barW * 0.5f, center.y + 72.0f);
         draw->AddRectFilled(barMin, ImVec2(barMin.x + barW, barMin.y + 8.0f), IM_COL32(55, 55, 55, a));
@@ -681,6 +823,12 @@ namespace SplashScreen
 	// Show the splash screen. This is a no-op if already shown.
     void Show()
     {
+        if (!s_bootPreferences.enabled)
+        {
+            s_showRequested = false;
+            s_state = SplashState::Completed;
+            return;
+        }
         s_showRequested = true;
         s_finishRequested = false;
 
@@ -764,7 +912,9 @@ namespace SplashScreen
 
         s_elapsedSinceShow += (std::max)(static_cast<double>(dt), 0.0);
         if (!s_sequence.IsFrozen() &&
-            s_sequence.SelectByElapsedTime(s_elapsedSinceShow, static_cast<double>(s_minShowTime)))
+            s_sequence.SelectByElapsedTime(
+                s_bootPreferences.mode == Splash::Preferences::Sequential ? s_elapsedSinceShow : 0.0,
+                (std::max)(0.001, static_cast<double>(s_minShowTime))))
         {
             SyncCurrentImage();
         }
@@ -811,7 +961,7 @@ namespace SplashScreen
 
         case SplashState::FadingOut:
         {
-            s_fadeAlpha -= dt * 0.9f;
+            s_fadeAlpha -= dt / s_bootPreferences.fade;
             if (s_fadeAlpha <= 0.0f)
             {
                 s_fadeAlpha = 0.0f;

@@ -208,6 +208,7 @@ DirectXTex.lib;%(AdditionalDependencies)</AdditionalDependencies>
     <ClInclude Include="Include\SceneCamera.h" />
     <ClInclude Include="Include\ShaderCompiler.h" />
     <ClInclude Include="include\ShaderUtils.h" />
+    <ClInclude Include="Include\SplashPreferences.h" />
     <ClInclude Include="include\SplashScreen.h" />
     <ClInclude Include="Include\SplashSequence.h" />
     <ClInclude Include="Include\SplashWindow.h" />

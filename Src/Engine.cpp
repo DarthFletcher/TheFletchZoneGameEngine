@@ -312,7 +312,6 @@ bool Engine::Initialize(HINSTANCE hInstance, int nCmdShow)
         Logger::Log(LogLevel::Warning, "⚠️ Splash image unavailable; startup will use recovery presentation.");
     SplashScreen::SetStatusText("Waking the Black Flame...");
     SplashScreen::Show();
-    SplashScreen::SetMinimumShowTime(1.75f);
     Boot::PushLine("Binding render sigils...", GetBootNowSeconds());
     Boot::SetStageProgress(1.0f, "Splash ready (CPU)"
     );

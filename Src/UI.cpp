@@ -3300,6 +3300,7 @@ namespace UI {
 
          // ⚙️ Options
          if (ImGui::BeginMenu("Options")) {
+             SplashScreen::DrawStartupMenu();
              if (ImGui::BeginMenu("Layouts"))
              {
                  DrawLayoutPresetMenuItems();

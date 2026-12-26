@@ -105,6 +105,9 @@
     <ClInclude Include="include\BootDiagnostics.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="Include\SplashPreferences.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="include\SplashScreen.h">
       <Filter>Header Files</Filter>
     </ClInclude>
