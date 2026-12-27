@@ -6,6 +6,7 @@
 #include <format>
 #include <algorithm>
 #include <cmath>
+#include <array>
 #include "imgui_impl_dx12_custom.h"
 #include "Graphics.h"
 #include "BootProgress.h"
@@ -182,6 +183,7 @@ namespace SplashScreen
     static SplashState s_state = SplashState::ImageLoadingPending;
     static float s_fadeAlpha = 1.0f;
     static float s_displayedProgress = 0.0f;
+    static double s_flameAnimationTime = 0.0;
 
     static float s_minShowTime = 0.0f;
     static double s_elapsedSinceShow = 0.0;
@@ -316,6 +318,7 @@ namespace SplashScreen
         s_state = SplashState::ImageDecoded;
         s_fadeAlpha = 1.0f;
         s_displayedProgress = 0.0f;
+        s_flameAnimationTime = 0.0;
         s_failureLogged = false;
         s_fallbackLogged = false;
         s_completionLogged = false;
@@ -692,7 +695,103 @@ namespace SplashScreen
             IM_COL32(255, 255, 255, (int)(225.0f * alphaScale)), percent.c_str());
     }
 
-    // Presents full-screen artwork with a restrained bottom gradient and violet progress indicator.
+    // Draws a compact, time-animated black flame and layered glow around the displayed progress edge.
+    static void DrawBlackFlameLoadingBar(ImDrawList* draw, ImVec2 barMin, float barWidth,
+        float barHeight, float progress, float scale, float alpha, double animationTime)
+    {
+        if (!draw || barWidth <= 0.0f || barHeight <= 0.0f)
+            return;
+
+        const float clampedProgress = std::clamp(progress, 0.0f, 1.0f);
+        const float fillWidth = barWidth * clampedProgress;
+        const ImVec2 barMax(barMin.x + barWidth, barMin.y + barHeight);
+        const ImU32 track = IM_COL32(5, 5, 9, static_cast<int>(235.0f * alpha));
+        draw->AddRectFilled(barMin, barMax, track, 2.0f * scale);
+        draw->AddRect(barMin, barMax, IM_COL32(105, 35, 75, static_cast<int>(145.0f * alpha)),
+            2.0f * scale, 0, (std::max)(1.0f, scale));
+
+        if (fillWidth > 0.0f)
+        {
+            const ImVec2 fillMax(barMin.x + fillWidth, barMax.y);
+            draw->AddRectFilledMultiColor(barMin, fillMax,
+                IM_COL32(112, 12, 38, static_cast<int>(245.0f * alpha)),
+                IM_COL32(106, 34, 160, static_cast<int>(245.0f * alpha)),
+                IM_COL32(73, 24, 126, static_cast<int>(245.0f * alpha)),
+                IM_COL32(91, 8, 34, static_cast<int>(245.0f * alpha)));
+        }
+
+        const double phase = animationTime;
+        const float flicker = 0.82f + 0.12f * std::sin(static_cast<float>(phase * 8.3)) +
+            0.06f * std::sin(static_cast<float>(phase * 13.7 + 1.2));
+        const float flameWidth = 27.0f * scale * flicker;
+        const float flameHeight = 34.0f * scale * (0.94f + 0.08f * std::sin(static_cast<float>(phase * 5.1)));
+        const float horizontalSway = (2.5f * std::sin(static_cast<float>(phase * 2.6)) +
+            0.8f * std::sin(static_cast<float>(phase * 4.1 + 0.7))) * scale;
+        const ImVec2 flameCenter(barMin.x + fillWidth + horizontalSway, barMin.y + barHeight * 0.5f);
+        const float flameAlpha = std::clamp(alpha, 0.0f, 1.0f);
+        const ImU32 crimsonGlow = IM_COL32(255, 24, 55, static_cast<int>(70.0f * flameAlpha * flicker));
+        const ImU32 violetGlow = IM_COL32(145, 55, 255, static_cast<int>(62.0f * flameAlpha * flicker));
+        draw->AddCircleFilled(flameCenter, 17.0f * scale, violetGlow, 16);
+        draw->AddCircleFilled(flameCenter, 11.0f * scale, crimsonGlow, 12);
+        if (clampedProgress >= 0.995f)
+        {
+            const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(phase * 4.0));
+            draw->AddCircleFilled(flameCenter, (13.0f + 4.0f * pulse) * scale,
+                IM_COL32(255, 65, 130, static_cast<int>(55.0f * pulse * flameAlpha)), 16);
+        }
+
+        const auto drawTongue = [&](const std::array<ImVec2, 3>& shape)
+        {
+            std::array<ImVec2, 3> tongue{};
+            for (std::size_t i = 0; i < shape.size(); ++i)
+            {
+                const float sway = std::sin(static_cast<float>(phase * 8.0 + i * 1.9)) * 0.018f;
+                tongue[i] = ImVec2(flameCenter.x + (shape[i].x + sway) * flameWidth,
+                    flameCenter.y + shape[i].y * flameHeight);
+            }
+            draw->AddConvexPolyFilled(tongue.data(), static_cast<int>(tongue.size()),
+                IM_COL32(7, 5, 10, static_cast<int>(250.0f * flameAlpha)));
+            draw->AddPolyline(tongue.data(), static_cast<int>(tongue.size()),
+                IM_COL32(255, 25, 55, static_cast<int>(150.0f * flameAlpha * flicker)),
+                ImDrawFlags_Closed, 2.4f * scale);
+            draw->AddPolyline(tongue.data(), static_cast<int>(tongue.size()),
+                IM_COL32(160, 65, 255, static_cast<int>(175.0f * flameAlpha * flicker)),
+                ImDrawFlags_Closed, 1.0f * scale);
+        };
+        static constexpr std::array<ImVec2, 3> leftTongue = {
+            ImVec2(-0.25f, -0.10f), ImVec2(-0.38f, -0.55f), ImVec2(-0.04f, -0.25f)
+        };
+        static constexpr std::array<ImVec2, 3> rightTongue = {
+            ImVec2(0.10f, -0.16f), ImVec2(0.43f, -0.47f), ImVec2(0.29f, -0.07f)
+        };
+        drawTongue(leftTongue);
+        drawTongue(rightTongue);
+
+        static constexpr std::array<ImVec2, 9> flameShape = {
+            ImVec2(-0.34f, 0.42f), ImVec2(-0.43f, 0.14f), ImVec2(-0.31f, -0.12f),
+            ImVec2(-0.18f, -0.34f), ImVec2(0.03f, -0.50f), ImVec2(0.19f, -0.31f),
+            ImVec2(0.34f, -0.10f), ImVec2(0.43f, 0.16f), ImVec2(0.34f, 0.42f)
+        };
+        std::array<ImVec2, flameShape.size()> points{};
+        for (std::size_t i = 0; i < flameShape.size(); ++i)
+        {
+            const float sway = std::sin(static_cast<float>(phase * 9.0 + i * 0.73)) * 0.025f;
+            points[i] = ImVec2(flameCenter.x + (flameShape[i].x + sway) * flameWidth,
+                flameCenter.y + flameShape[i].y * flameHeight);
+        }
+
+        draw->AddConvexPolyFilled(points.data(), static_cast<int>(points.size()),
+            IM_COL32(7, 5, 10, static_cast<int>(250.0f * flameAlpha)));
+        draw->AddPolyline(points.data(), static_cast<int>(points.size()),
+            IM_COL32(255, 25, 55, static_cast<int>(175.0f * flameAlpha * flicker)),
+            ImDrawFlags_Closed, 3.0f * scale);
+        draw->AddPolyline(points.data(), static_cast<int>(points.size()),
+            IM_COL32(160, 65, 255, static_cast<int>(210.0f * flameAlpha * flicker)),
+            ImDrawFlags_Closed, 1.4f * scale);
+
+    }
+
+    // Presents full-screen artwork with the animated loading bar in the cinematic presentation only.
     static void DrawCinematicSplashLayout(ImGuiViewport* vp, float alpha)
     {
         if (!vp || vp->Size.x <= 1.0f || vp->Size.y <= 1.0f)
@@ -712,31 +811,34 @@ namespace SplashScreen
         const ImU32 shade = IM_COL32(8, 10, 18, (int)(185.0f * alphaScale));
         draw->AddRectFilledMultiColor(ImVec2(min.x, gradientTop), max, clear, clear, shade, shade);
 
-        const float pad = 40.0f * scale;
-        const float barWidth = (std::min)(520.0f * scale, vp->Size.x - pad * 2.0f);
+        const float pad = (std::min)(40.0f * scale, vp->Size.x * 0.08f);
+        const float barWidth = (std::min)(520.0f * scale, (std::max)(0.0f, vp->Size.x - pad * 2.0f));
         if (barWidth <= 0.0f)
             return;
 
         const float left = min.x + (vp->Size.x - barWidth) * 0.5f;
-        const float bottom = max.y - 42.0f * scale;
         const std::string message = CurrentSplashStatus();
         const std::string percent = std::format("{}%", (int)std::round(s_displayedProgress * 100.0f));
+        const float barHeight = (std::max)(5.0f, 7.0f * scale);
+        const float statusHeight = ImGui::GetTextLineHeight();
+        const float desiredOffset = 22.0f * (vp->Size.y / 1080.0f) * scale;
+        const float availableOffset = (std::max)(0.0f,
+            66.0f * scale - barHeight - 14.0f * scale - statusHeight - 8.0f * scale);
+        const float downwardOffset = (std::min)(desiredOffset, availableOffset);
+        const float bottom = max.y - 66.0f * scale + downwardOffset;
+        if (s_bootPreferences.progress)
+        {
+            DrawBlackFlameLoadingBar(draw, ImVec2(left, bottom), barWidth, barHeight,
+                s_displayedProgress, scale, alphaScale, s_flameAnimationTime);
+            const ImVec2 percentSize = ImGui::CalcTextSize(percent.c_str());
+            draw->AddText(ImVec2(left + barWidth - percentSize.x, bottom - 46.0f * scale),
+                IM_COL32(255, 255, 255, (int)(255.0f * alphaScale)), percent.c_str());
+        }
         if (s_bootPreferences.status && !message.empty())
         {
-            draw->AddText(ImVec2(left, bottom - 25.0f * scale),
+            draw->AddText(ImVec2(left, bottom + barHeight + 14.0f * scale),
                 IM_COL32(255, 255, 255, (int)(220.0f * alphaScale)), message.c_str());
         }
-        if (!s_bootPreferences.progress)
-            return;
-
-        const float barHeight = (std::max)(2.0f, 3.0f * scale);
-        draw->AddRectFilled(ImVec2(left, bottom), ImVec2(left + barWidth, bottom + barHeight),
-            IM_COL32(255, 255, 255, (int)(80.0f * alphaScale)));
-        draw->AddRectFilled(ImVec2(left, bottom), ImVec2(left + barWidth * s_displayedProgress, bottom + barHeight),
-            IM_COL32(160, 105, 255, (int)(245.0f * alphaScale)));
-        const ImVec2 percentSize = ImGui::CalcTextSize(percent.c_str());
-        draw->AddText(ImVec2(left + barWidth - percentSize.x, bottom - 25.0f * scale),
-            IM_COL32(255, 255, 255, (int)(255.0f * alphaScale)), percent.c_str());
     }
 
     // Shows only the full-screen splash artwork, with no loading or status overlays.
@@ -934,6 +1036,7 @@ namespace SplashScreen
         s_state = SplashState::ImageLoadingPending;
         s_fadeAlpha = 1.0f;
         s_displayedProgress = 0.0f;
+        s_flameAnimationTime = 0.0;
         splashRemaining = 0.0f;
         s_minShowTime = 0.0f;
         s_elapsedSinceShow = 0.0f;
@@ -990,6 +1093,7 @@ namespace SplashScreen
             s_state = s_images[s_currentImage].uploaded ? SplashState::ImageReady : SplashState::GPUUploadPending;
         s_fadeAlpha = 1.0f;
         s_displayedProgress = 0.0f;
+        s_flameAnimationTime = 0.0;
         s_elapsedSinceShow = 0.0f;
         s_lastUpdatedImGuiFrame = -1;
         s_lastUploadAttemptImGuiFrame = -1;
@@ -1045,6 +1149,7 @@ namespace SplashScreen
             return;
         s_lastUpdatedImGuiFrame = frame;
         AdvanceDisplayedProgress(dt);
+        s_flameAnimationTime += (std::max)(static_cast<double>(dt), 0.0);
 
         s_elapsedSinceShow += (std::max)(static_cast<double>(dt), 0.0);
         if (!s_sequence.IsFrozen() &&
