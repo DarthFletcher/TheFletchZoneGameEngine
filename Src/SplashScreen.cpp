@@ -115,6 +115,19 @@ namespace SplashScreen
             ImGui::BeginDisabled(!draft.enabled);
             const char* modes[] = { "Single (primary)", "Sequential", "Random (one image)" };
             changed |= ImGui::Combo("Playback", &draft.mode, modes, 3);
+            if (ImGui::BeginMenu("Presentation Style"))
+            {
+                const char* styles[] = { "Classic", "Minimal", "Cinematic", "Artwork Only" };
+                for (int i = 0; i < 4; ++i)
+                {
+                    if (ImGui::MenuItem(styles[i], nullptr, draft.presentationStyle == i))
+                    {
+                        draft.presentationStyle = i;
+                        changed = true;
+                    }
+                }
+                ImGui::EndMenu();
+            }
             changed |= DrawSplashTimingControl("Minimum display", draft.minimum, 0.25f, 15.0f, 0.25f);
             changed |= DrawSplashTimingControl("Fade duration", draft.fade, 0.1f, 5.0f, 0.05f);
             changed |= ImGui::Checkbox("Loading bar", &draft.progress);
@@ -207,6 +220,10 @@ namespace SplashScreen
     static void DrawCenteredSplashImage(ImGuiViewport* vp, float alpha);
     static void DrawRecommendedSplashLayout(ImGuiViewport* vp, float alpha);
     static void DrawFallbackSplash(ImGuiViewport* vp, float alpha);
+    static void DrawMinimalSplashLayout(ImGuiViewport* vp, float alpha);
+    static void DrawCinematicSplashLayout(ImGuiViewport* vp, float alpha);
+    static void DrawArtworkOnlySplash(ImGuiViewport* vp, float alpha);
+    static std::string CurrentSplashStatus();
 
     static void ActivateFallback(const char* reason)
     {
@@ -487,7 +504,24 @@ namespace SplashScreen
                 (s_currentImage >= s_images.size() || !s_images[s_currentImage].uploaded)))
             DrawFallbackSplash(vp, alpha);
         else
-            DrawRecommendedSplashLayout(vp, alpha);
+        {
+            switch (s_bootPreferences.presentationStyle)
+            {
+            case Splash::Preferences::Minimal:
+                DrawMinimalSplashLayout(vp, alpha);
+                break;
+            case Splash::Preferences::Cinematic:
+                DrawCinematicSplashLayout(vp, alpha);
+                break;
+            case Splash::Preferences::ArtworkOnly:
+                DrawArtworkOnlySplash(vp, alpha);
+                break;
+            case Splash::Preferences::Classic:
+            default:
+                DrawRecommendedSplashLayout(vp, alpha);
+                break;
+            }
+        }
     }
 
     static void DrawCenteredSplashImage(ImGuiViewport* vp, float alpha)
@@ -528,12 +562,12 @@ namespace SplashScreen
         if (screen.x <= 0 || screen.y <= 0)
             return;
 
-        const float targetHeight = screen.y * 0.70f;
         const float aspect = (image.height > 0) ? ((float)image.width / (float)image.height) : 1.0f;
+        const float targetHeight = (std::min)(screen.y * 0.70f, screen.x * 0.80f / aspect);
         const float targetWidth = targetHeight * aspect;
 
-        const float x0 = (screen.x - targetWidth) * 0.5f;
-        const float y0 = (screen.y - targetHeight) * 0.5f;
+        const float x0 = vp->Pos.x + (screen.x - targetWidth) * 0.5f;
+        const float y0 = vp->Pos.y + (screen.y - targetHeight) * 0.5f;
         const ImVec2 pos(x0, y0);
 
         const ImU32 tint = IM_COL32(255, 255, 255, (int)(std::clamp(alpha, 0.0f, 1.0f) * 255.0f));
@@ -546,18 +580,24 @@ namespace SplashScreen
             ImVec2(1, 1),
             tint);
 
-        if (s_bootPreferences.status && !statusMessage.empty())
-        {
-            const float textY = pos.y + targetHeight + 20.0f;
-            const ImVec2 textSize = ImGui::CalcTextSize(statusMessage.c_str());
-            const float textX = (screen.x - textSize.x) * 0.5f;
-
-            const ImU32 textCol = IM_COL32(255, 160, 64, (int)(std::clamp(alpha, 0.0f, 1.0f) * 255.0f));
-            draw->AddText(ImVec2(textX, textY), textCol, statusMessage.c_str());
-        }
     }
 
-    static void DrawCoverSplashImage(ImGuiViewport* vp, float alpha)
+    // Resolves the latest visible boot message consistently across non-classic styles.
+    static std::string CurrentSplashStatus()
+    {
+        if (!statusMessage.empty())
+            return statusMessage;
+
+        const BootProgress& progress = Boot::GetProgress();
+        if (!progress.status.empty())
+            return progress.status;
+
+        const auto& lines = Boot::GetLines();
+        return lines.empty() ? std::string{} : lines.back().text;
+    }
+
+    // Draws the active artwork edge-to-edge, optionally retaining Classic's dark overlay.
+    static void DrawCoverSplashImage(ImGuiViewport* vp, float alpha, bool darken = true)
     {
         if (!vp || s_currentImage >= s_images.size() || !s_images[s_currentImage].texture)
             return;
@@ -602,11 +642,107 @@ namespace SplashScreen
             uvMax,
             tint);
 
-        const ImU32 overlayCol = IM_COL32(8, 10, 14, static_cast<int>(150.0f * clampedAlpha));
-        draw->AddRectFilled(
-            screenPos,
-            ImVec2(screenPos.x + screenSize.x, screenPos.y + screenSize.y),
-            overlayCol);
+        if (darken)
+        {
+            const ImU32 overlayCol = IM_COL32(8, 10, 14, static_cast<int>(150.0f * clampedAlpha));
+            draw->AddRectFilled(
+                screenPos,
+                ImVec2(screenPos.x + screenSize.x, screenPos.y + screenSize.y),
+                overlayCol);
+        }
+    }
+
+    // Presents artwork without a panel and keeps the compact loading controls below it.
+    static void DrawMinimalSplashLayout(ImGuiViewport* vp, float alpha)
+    {
+        if (!vp)
+            return;
+
+        DrawCenteredSplashImage(vp, alpha);
+        ImDrawList* draw = ImGui::GetForegroundDrawList(vp);
+        if (!draw || vp->Size.x <= 1.0f || vp->Size.y <= 1.0f)
+            return;
+
+        const float scale = std::clamp(ImGui::GetFontSize() / 16.0f, 0.75f, 2.0f);
+        const float pad = 28.0f * scale;
+        const float width = (std::min)(420.0f * scale, vp->Size.x - pad * 2.0f);
+        if (width <= 0.0f)
+            return;
+
+        const float left = vp->Pos.x + (vp->Size.x - width) * 0.5f;
+        const float bottom = vp->Pos.y + vp->Size.y - 26.0f * scale;
+        const float alphaScale = std::clamp(alpha, 0.0f, 1.0f);
+        const std::string message = CurrentSplashStatus();
+        const std::string percent = std::format("{}%", (int)std::round(s_displayedProgress * 100.0f));
+        if (s_bootPreferences.status && !message.empty())
+        {
+            draw->AddText(ImVec2(left, bottom - 20.0f * scale),
+                IM_COL32(255, 255, 255, (int)(210.0f * alphaScale)), message.c_str());
+        }
+        if (!s_bootPreferences.progress)
+            return;
+
+        const float barHeight = (std::max)(2.0f, 3.0f * scale);
+        const ImU32 track = IM_COL32(255, 255, 255, (int)(70.0f * alphaScale));
+        const ImU32 fill = IM_COL32(170, 125, 255, (int)(235.0f * alphaScale));
+        draw->AddRectFilled(ImVec2(left, bottom), ImVec2(left + width, bottom + barHeight), track);
+        draw->AddRectFilled(ImVec2(left, bottom), ImVec2(left + width * s_displayedProgress, bottom + barHeight), fill);
+        const ImVec2 percentSize = ImGui::CalcTextSize(percent.c_str());
+        draw->AddText(ImVec2(left + width - percentSize.x, bottom - 20.0f * scale),
+            IM_COL32(255, 255, 255, (int)(225.0f * alphaScale)), percent.c_str());
+    }
+
+    // Presents full-screen artwork with a restrained bottom gradient and violet progress indicator.
+    static void DrawCinematicSplashLayout(ImGuiViewport* vp, float alpha)
+    {
+        if (!vp || vp->Size.x <= 1.0f || vp->Size.y <= 1.0f)
+            return;
+
+        DrawCoverSplashImage(vp, alpha, false);
+        ImDrawList* draw = ImGui::GetForegroundDrawList(vp);
+        if (!draw)
+            return;
+
+        const float scale = std::clamp(ImGui::GetFontSize() / 16.0f, 0.75f, 2.0f);
+        const float alphaScale = std::clamp(alpha, 0.0f, 1.0f);
+        const ImVec2 min = vp->Pos;
+        const ImVec2 max(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y);
+        const float gradientTop = max.y - vp->Size.y * 0.32f;
+        const ImU32 clear = IM_COL32(8, 10, 18, 0);
+        const ImU32 shade = IM_COL32(8, 10, 18, (int)(185.0f * alphaScale));
+        draw->AddRectFilledMultiColor(ImVec2(min.x, gradientTop), max, clear, clear, shade, shade);
+
+        const float pad = 40.0f * scale;
+        const float barWidth = (std::min)(520.0f * scale, vp->Size.x - pad * 2.0f);
+        if (barWidth <= 0.0f)
+            return;
+
+        const float left = min.x + (vp->Size.x - barWidth) * 0.5f;
+        const float bottom = max.y - 42.0f * scale;
+        const std::string message = CurrentSplashStatus();
+        const std::string percent = std::format("{}%", (int)std::round(s_displayedProgress * 100.0f));
+        if (s_bootPreferences.status && !message.empty())
+        {
+            draw->AddText(ImVec2(left, bottom - 25.0f * scale),
+                IM_COL32(255, 255, 255, (int)(220.0f * alphaScale)), message.c_str());
+        }
+        if (!s_bootPreferences.progress)
+            return;
+
+        const float barHeight = (std::max)(2.0f, 3.0f * scale);
+        draw->AddRectFilled(ImVec2(left, bottom), ImVec2(left + barWidth, bottom + barHeight),
+            IM_COL32(255, 255, 255, (int)(80.0f * alphaScale)));
+        draw->AddRectFilled(ImVec2(left, bottom), ImVec2(left + barWidth * s_displayedProgress, bottom + barHeight),
+            IM_COL32(160, 105, 255, (int)(245.0f * alphaScale)));
+        const ImVec2 percentSize = ImGui::CalcTextSize(percent.c_str());
+        draw->AddText(ImVec2(left + barWidth - percentSize.x, bottom - 25.0f * scale),
+            IM_COL32(255, 255, 255, (int)(255.0f * alphaScale)), percent.c_str());
+    }
+
+    // Shows only the full-screen splash artwork, with no loading or status overlays.
+    static void DrawArtworkOnlySplash(ImGuiViewport* vp, float alpha)
+    {
+        DrawCoverSplashImage(vp, alpha, false);
     }
 
     static void DrawRecommendedSplashLayout(ImGuiViewport* vp, float alpha)

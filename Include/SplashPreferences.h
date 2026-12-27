@@ -9,8 +9,10 @@ namespace Splash
     struct Preferences
     {
         enum Mode { Single, Sequential, RandomOne };
+        enum PresentationStyle { Classic, Minimal, Cinematic, ArtworkOnly };
         bool enabled = true;
         int mode = Sequential;
+        int presentationStyle = Cinematic;
         float minimum = 1.75f;
         float fade = 1.0f / 0.9f;
         bool progress = true;
@@ -20,6 +22,7 @@ namespace Splash
         bool Valid() const
         {
             return mode >= Single && mode <= RandomOne &&
+                presentationStyle >= Classic && presentationStyle <= ArtworkOnly &&
                 std::isfinite(minimum) && minimum >= 0.25f && minimum <= 15.0f &&
                 std::isfinite(fade) && fade >= 0.1f && fade <= 5.0f;
         }
@@ -29,8 +32,19 @@ namespace Splash
         {
             Preferences p;
             std::string version, extra;
-            if (!(input >> version >> p.enabled >> p.mode >> p.minimum >> p.fade
-                        >> p.progress >> p.status) || version != "TFZ-Splash-1" ||
+            if (!(input >> version) || (version != "TFZ-Splash-1" && version != "TFZ-Splash-2"))
+                return {};
+
+            if (!(input >> p.enabled >> p.mode))
+                return {};
+            if (version == "TFZ-Splash-2")
+            {
+                if (!(input >> p.presentationStyle))
+                    return {};
+            }
+            else
+                p.presentationStyle = Classic;
+            if (!(input >> p.minimum >> p.fade >> p.progress >> p.status) ||
                 !p.Valid() || (input >> extra))
                 return {};
             return p;
@@ -40,7 +54,7 @@ namespace Splash
         void Write(std::ostream& out) const
         {
             out.precision(9);
-            out << "TFZ-Splash-1 " << enabled << ' ' << mode << ' ' << minimum
+            out << "TFZ-Splash-2 " << enabled << ' ' << mode << ' ' << presentationStyle << ' ' << minimum
                 << ' ' << fade << ' ' << progress << ' ' << status << '\n';
         }
     };
