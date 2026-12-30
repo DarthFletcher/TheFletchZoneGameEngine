@@ -114,8 +114,17 @@ namespace SplashScreen
             ImGui::TextDisabled("Changes apply on next launch");
             bool changed = ImGui::Checkbox("Enable splash screen", &draft.enabled);
             ImGui::BeginDisabled(!draft.enabled);
-            const char* modes[] = { "Single (primary)", "Sequential", "Random (one image)" };
+            const char* modes[] = { "Single", "Sequential", "Random (one image)" };
             changed |= ImGui::Combo("Playback", &draft.mode, modes, 3);
+            const char* splashChoices[] = {
+                "Black Flame (TheFletchZone_Splash.png)",
+                "Digital Forge (TFZ_Second.png)"
+            };
+            ImGui::BeginDisabled(draft.mode != Splash::Preferences::Single);
+            changed |= ImGui::Combo("Selected Splash", &draft.selectedSplash, splashChoices, 2);
+            ImGui::EndDisabled();
+            const char* loadingBarThemes[] = { "Automatic", "Black Flame", "Digital Forge" };
+            changed |= ImGui::Combo("Loading Bar Theme", &draft.loadingBarTheme, loadingBarThemes, 3);
             if (ImGui::BeginMenu("Presentation Style"))
             {
                 const char* styles[] = { "Classic", "Minimal", "Cinematic", "Artwork Only" };
@@ -184,6 +193,8 @@ namespace SplashScreen
     static float s_fadeAlpha = 1.0f;
     static float s_displayedProgress = 0.0f;
     static double s_flameAnimationTime = 0.0;
+    static float s_completionGlowRemaining = 0.0f;
+    static bool s_completionGlowTriggered = false;
 
     static float s_minShowTime = 0.0f;
     static double s_elapsedSinceShow = 0.0;
@@ -269,6 +280,19 @@ namespace SplashScreen
         return valid;
     }
 
+    // Maps the persisted artwork choice to its path, keeping artwork selection independent from sequence slots.
+    static const char* SelectedSplashPath(int selection, const char* blackFlamePath, const char* digitalForgePath)
+    {
+        switch (selection)
+        {
+        case Splash::Preferences::DigitalForgeSplash:
+            return digitalForgePath;
+        case Splash::Preferences::BlackFlameSplash:
+        default:
+            return blackFlamePath;
+        }
+    }
+
     // --------------------------------------------------------------
     // 1. CPU-ONLY load (safe during early engine init)
     // --------------------------------------------------------------
@@ -299,14 +323,31 @@ namespace SplashScreen
             return true; // Intentionally skipped. No recovery presentation needed.
         }
 
-        // Pick once per startup. Keep the other slot available for decode/upload recovery.
+        // Keep both stable artwork slots available so decode or upload failure can select the alternate.
+        const char* primary = imagePath ? imagePath : "Assets/Splash/TheFletchZone_Splash.png";
         const char* secondary = "Assets/Splash/TFZ_Second.png";
         std::minstd_rand rng(static_cast<unsigned>(GetTickCount64() ^ GetCurrentProcessId()));
         const bool reverse = s_bootPreferences.mode == Splash::Preferences::RandomOne &&
             std::bernoulli_distribution{ 0.5 }(rng);
-        const bool primaryReady = LoadSplashImage(reverse ? secondary : imagePath);
-        const bool secondaryReady = LoadSplashImage(reverse ? imagePath : secondary);
-        if (!primaryReady && !secondaryReady)
+        bool firstReady = false;
+        bool secondReady = false;
+        if (s_bootPreferences.mode == Splash::Preferences::Single)
+        {
+            const int alternateSelection = s_bootPreferences.selectedSplash ==
+                Splash::Preferences::DigitalForgeSplash
+                ? Splash::Preferences::BlackFlameSplash
+                : Splash::Preferences::DigitalForgeSplash;
+            const char* selected = SelectedSplashPath(s_bootPreferences.selectedSplash, primary, secondary);
+            const char* alternate = SelectedSplashPath(alternateSelection, primary, secondary);
+            firstReady = LoadSplashImage(selected);
+            secondReady = LoadSplashImage(alternate);
+        }
+        else
+        {
+            firstReady = LoadSplashImage(reverse ? secondary : primary);
+            secondReady = LoadSplashImage(reverse ? primary : secondary);
+        }
+        if (!firstReady && !secondReady)
         {
             s_state = SplashState::PermanentlyUnavailable;
             s_failureLogged = true;
@@ -319,6 +360,8 @@ namespace SplashScreen
         s_fadeAlpha = 1.0f;
         s_displayedProgress = 0.0f;
         s_flameAnimationTime = 0.0;
+        s_completionGlowRemaining = 0.0f;
+        s_completionGlowTriggered = false;
         s_failureLogged = false;
         s_fallbackLogged = false;
         s_completionLogged = false;
@@ -791,6 +834,109 @@ namespace SplashScreen
 
     }
 
+    // Draws the Digital Forge bar entirely with ImDrawList primitives and no additional GPU resources.
+    static void DrawDigitalForgeLoadingBar(ImDrawList* draw, ImVec2 barMin, float barWidth,
+        float barHeight, float progress, float scale, float alpha, double animationTime,
+        float completionGlow)
+    {
+        if (!draw || barWidth <= 0.0f || barHeight <= 0.0f)
+            return;
+
+        const float clampedProgress = std::clamp(progress, 0.0f, 1.0f);
+        const float fillWidth = barWidth * clampedProgress;
+        const ImVec2 barMax(barMin.x + barWidth, barMin.y + barHeight);
+        const float corner = 2.0f * scale;
+        const ImU32 trackTop = IM_COL32(42, 48, 57, static_cast<int>(245.0f * alpha));
+        const ImU32 trackBottom = IM_COL32(13, 17, 23, static_cast<int>(250.0f * alpha));
+
+        if (completionGlow > 0.0f)
+        {
+            const int glowAlpha = static_cast<int>(75.0f * std::clamp(completionGlow, 0.0f, 1.0f) * alpha);
+            draw->AddRect(ImVec2(barMin.x - 2.0f * scale, barMin.y - 2.0f * scale),
+                ImVec2(barMax.x + 2.0f * scale, barMax.y + 2.0f * scale),
+                IM_COL32(255, 112, 42, glowAlpha), corner + scale, 0, 2.0f * scale);
+        }
+
+        draw->AddRectFilledMultiColor(barMin, barMax, trackTop, trackTop, trackBottom, trackBottom);
+        draw->AddRect(barMin, barMax, IM_COL32(116, 132, 147, static_cast<int>(120.0f * alpha)),
+            corner, 0, (std::max)(1.0f, scale));
+        for (int line = 1; line <= 3; ++line)
+        {
+            const float y = barMin.y + barHeight * static_cast<float>(line) / 4.0f;
+            draw->AddLine(ImVec2(barMin.x + 3.0f * scale, y), ImVec2(barMax.x - 3.0f * scale, y),
+                IM_COL32(160, 173, 184, static_cast<int>((line == 1 ? 18.0f : 9.0f) * alpha)),
+                (std::max)(1.0f, scale * 0.5f));
+        }
+
+        if (fillWidth <= 0.0f)
+            return;
+
+        const ImVec2 fillMax(barMin.x + fillWidth, barMax.y);
+        draw->AddRectFilledMultiColor(barMin, fillMax,
+            IM_COL32(15, 91, 174, static_cast<int>(245.0f * alpha)),
+            IM_COL32(35, 169, 255, static_cast<int>(250.0f * alpha)),
+            IM_COL32(13, 102, 202, static_cast<int>(245.0f * alpha)),
+            IM_COL32(8, 52, 118, static_cast<int>(245.0f * alpha)));
+
+        draw->PushClipRect(barMin, fillMax, true);
+        const double streakSpan = static_cast<double>(fillWidth + 26.0f * scale);
+        for (int streak = 0; streak < 3; ++streak)
+        {
+            const float streakWidth = 12.0f * scale;
+            float streakX = static_cast<float>(std::fmod(animationTime * 62.0 + streak * 83.0, streakSpan));
+            streakX = barMin.x + streakX - streakWidth;
+            draw->AddRectFilledMultiColor(ImVec2(streakX, barMin.y + scale),
+                ImVec2(streakX + streakWidth, barMax.y - scale),
+                IM_COL32(70, 190, 255, 0), IM_COL32(120, 220, 255, static_cast<int>(45.0f * alpha)),
+                IM_COL32(70, 190, 255, 0), IM_COL32(70, 190, 255, 0));
+        }
+
+        std::array<ImVec2, 13> shimmer{};
+        for (std::size_t i = 0; i < shimmer.size(); ++i)
+        {
+            const float x = barMin.x + fillWidth * static_cast<float>(i) / static_cast<float>(shimmer.size() - 1);
+            const float wave = std::sin(static_cast<float>(animationTime * 4.2 + i * 0.82));
+            shimmer[i] = ImVec2(x, barMin.y + barHeight * 0.24f + wave * barHeight * 0.08f);
+        }
+        draw->AddPolyline(shimmer.data(), static_cast<int>(shimmer.size()),
+            IM_COL32(148, 224, 255, static_cast<int>(38.0f * alpha)),
+            ImDrawFlags_None, (std::max)(1.0f, scale));
+        draw->PopClipRect();
+
+        const float edgeX = barMin.x + fillWidth;
+        const float edgeCenterY = barMin.y + barHeight * 0.5f;
+        const float glowStrength = std::clamp(0.82f + 0.12f *
+            std::sin(static_cast<float>(animationTime * 5.0)), 0.0f, 1.0f);
+        draw->AddCircleFilled(ImVec2(edgeX, edgeCenterY), 7.0f * scale,
+            IM_COL32(255, 111, 35, static_cast<int>(48.0f * alpha * glowStrength)), 16);
+        draw->AddRectFilled(ImVec2(edgeX - 1.0f * scale, barMin.y),
+            ImVec2(edgeX + 1.0f * scale, barMax.y),
+            IM_COL32(255, 139, 55, static_cast<int>(245.0f * alpha)));
+
+        if (completionGlow > 0.0f)
+        {
+            const int glowAlpha = static_cast<int>(165.0f * std::clamp(completionGlow, 0.0f, 1.0f) * alpha);
+            draw->AddRectFilled(barMin, barMax, IM_COL32(255, 119, 43, glowAlpha), corner);
+        }
+    }
+
+    // Identifies the secondary splash artwork without coupling presentation to its sequence slot.
+    static bool IsDigitalForgeSplash()
+    {
+        return s_currentImage < s_images.size() &&
+            std::filesystem::path(s_images[s_currentImage].path).filename() == "TFZ_Second.png";
+    }
+
+    // Resolves automatic or manual bar styling from the active artwork; callers restrict animated styles to Cinematic mode.
+    static bool UseDigitalForgeLoadingBar()
+    {
+        if (s_bootPreferences.loadingBarTheme == Splash::Preferences::DigitalForgeBar)
+            return true;
+        if (s_bootPreferences.loadingBarTheme == Splash::Preferences::BlackFlameBar)
+            return false;
+        return IsDigitalForgeSplash();
+    }
+
     // Presents full-screen artwork with the animated loading bar in the cinematic presentation only.
     static void DrawCinematicSplashLayout(ImGuiViewport* vp, float alpha)
     {
@@ -812,13 +958,20 @@ namespace SplashScreen
         draw->AddRectFilledMultiColor(ImVec2(min.x, gradientTop), max, clear, clear, shade, shade);
 
         const float pad = (std::min)(40.0f * scale, vp->Size.x * 0.08f);
-        const float barWidth = (std::min)(520.0f * scale, (std::max)(0.0f, vp->Size.x - pad * 2.0f));
+        const float percentGap = 28.0f * scale;
+        const ImVec2 percentMaxSize = ImGui::CalcTextSize("100%");
+        const float percentColumnWidth = percentMaxSize.x;
+        const float assemblyWidth = (std::min)(520.0f * scale,
+            (std::max)(0.0f, vp->Size.x - pad * 2.0f));
+        const float barWidth = assemblyWidth - percentGap - percentColumnWidth;
         if (barWidth <= 0.0f)
             return;
 
-        const float left = min.x + (vp->Size.x - barWidth) * 0.5f;
+        const float assemblyLeft = min.x + (vp->Size.x - assemblyWidth) * 0.5f;
+        const float left = assemblyLeft;
         const std::string message = CurrentSplashStatus();
         const std::string percent = std::format("{}%", (int)std::round(s_displayedProgress * 100.0f));
+        const ImVec2 percentSize = ImGui::CalcTextSize(percent.c_str());
         const float barHeight = (std::max)(5.0f, 7.0f * scale);
         const float statusHeight = ImGui::GetTextLineHeight();
         const float desiredOffset = 22.0f * (vp->Size.y / 1080.0f) * scale;
@@ -828,10 +981,15 @@ namespace SplashScreen
         const float bottom = max.y - 66.0f * scale + downwardOffset;
         if (s_bootPreferences.progress)
         {
-            DrawBlackFlameLoadingBar(draw, ImVec2(left, bottom), barWidth, barHeight,
-                s_displayedProgress, scale, alphaScale, s_flameAnimationTime);
-            const ImVec2 percentSize = ImGui::CalcTextSize(percent.c_str());
-            draw->AddText(ImVec2(left + barWidth - percentSize.x, bottom - 46.0f * scale),
+            if (UseDigitalForgeLoadingBar())
+                DrawDigitalForgeLoadingBar(draw, ImVec2(left, bottom), barWidth, barHeight,
+                    s_displayedProgress, scale, alphaScale, s_flameAnimationTime,
+                    s_completionGlowRemaining / 0.75f);
+            else
+                DrawBlackFlameLoadingBar(draw, ImVec2(left, bottom), barWidth, barHeight,
+                    s_displayedProgress, scale, alphaScale, s_flameAnimationTime);
+            draw->AddText(ImVec2(left + barWidth + percentGap,
+                bottom + (barHeight - percentSize.y) * 0.5f),
                 IM_COL32(255, 255, 255, (int)(255.0f * alphaScale)), percent.c_str());
         }
         if (s_bootPreferences.status && !message.empty())
@@ -1037,6 +1195,8 @@ namespace SplashScreen
         s_fadeAlpha = 1.0f;
         s_displayedProgress = 0.0f;
         s_flameAnimationTime = 0.0;
+        s_completionGlowRemaining = 0.0f;
+        s_completionGlowTriggered = false;
         splashRemaining = 0.0f;
         s_minShowTime = 0.0f;
         s_elapsedSinceShow = 0.0f;
@@ -1094,6 +1254,8 @@ namespace SplashScreen
         s_fadeAlpha = 1.0f;
         s_displayedProgress = 0.0f;
         s_flameAnimationTime = 0.0;
+        s_completionGlowRemaining = 0.0f;
+        s_completionGlowTriggered = false;
         s_elapsedSinceShow = 0.0f;
         s_lastUpdatedImGuiFrame = -1;
         s_lastUploadAttemptImGuiFrame = -1;
@@ -1149,7 +1311,16 @@ namespace SplashScreen
             return;
         s_lastUpdatedImGuiFrame = frame;
         AdvanceDisplayedProgress(dt);
-        s_flameAnimationTime += (std::max)(static_cast<double>(dt), 0.0);
+        const double elapsed = (std::max)(static_cast<double>(dt), 0.0);
+        s_flameAnimationTime += elapsed;
+        s_completionGlowRemaining = (std::max)(0.0f,
+            s_completionGlowRemaining - static_cast<float>(elapsed));
+        if (!s_completionGlowTriggered && Boot::GetProgress().overall >= 0.999f &&
+            s_displayedProgress >= 0.98f)
+        {
+            s_completionGlowRemaining = 0.75f;
+            s_completionGlowTriggered = true;
+        }
 
         s_elapsedSinceShow += (std::max)(static_cast<double>(dt), 0.0);
         if (!s_sequence.IsFrozen() &&
