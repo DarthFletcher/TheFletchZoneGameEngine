@@ -12,10 +12,12 @@
 #include "BootProgress.h"
 #include "SplashPreferences.h"
 #include <Windows.h>
+#include <commdlg.h>
 #include <filesystem>
 #include <fstream>
 #include <locale>
 #include <random>
+#include <cctype>
 
 // --------------------------------------------------------------
 // Internal CPU-side storage
@@ -32,6 +34,117 @@ namespace SplashScreen
         if (!length || length >= 32768)
             return {};
         return std::filesystem::path(root) / L"TFZ Engine" / L"Splash.cfg";
+    }
+
+    // Returns the engine-owned LocalAppData folder used for imported splash images.
+    static std::filesystem::path CustomArtworkDirectory()
+    {
+        const auto preferencesPath = PreferencesPath();
+        return preferencesPath.empty() ? std::filesystem::path{} : preferencesPath.parent_path() / L"SplashArtwork";
+    }
+
+    // Resolves only a validated imported filename inside the engine-owned artwork folder.
+    static std::filesystem::path CustomArtworkPath(const std::string& filename)
+    {
+        return filename.empty() ? std::filesystem::path{} : CustomArtworkDirectory() / std::filesystem::path(filename);
+    }
+
+    // Checks PNG signature and extension, encoded file size, successful decode, and safe dimensions before import.
+    static bool ValidateCustomArtwork(const std::filesystem::path& path, int& width, int& height)
+    {
+        width = 0;
+        height = 0;
+        std::string extension = path.extension().string();
+        std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c)
+        {
+            return static_cast<char>(std::tolower(c));
+        });
+        std::error_code ec;
+        const auto fileSize = std::filesystem::file_size(path, ec);
+        if (extension != ".png" || ec || fileSize == 0 || fileSize > 128ULL * 1024ULL * 1024ULL)
+            return false;
+        static constexpr unsigned char pngSignature[] = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+        unsigned char signature[sizeof(pngSignature)]{};
+        std::ifstream input(path, std::ios::binary);
+        if (!input.read(reinterpret_cast<char*>(signature), sizeof(signature)) ||
+            !std::equal(signature, signature + sizeof(signature), pngSignature))
+            return false;
+
+        int channels = 0;
+        unsigned char* pixels = ImGuiUtils::LoadImageCPU(path.string().c_str(), width, height, channels);
+        const bool valid = pixels && width > 0 && height > 0 && width <= 16384 && height <= 16384 &&
+            static_cast<long long>(width) * height <= 100000000LL && channels > 0;
+        if (pixels)
+            ImGuiUtils::FreeCPUImage(pixels);
+        if (!valid)
+        {
+            width = 0;
+            height = 0;
+        }
+        return valid;
+    }
+
+    // Imports a validated PNG to LocalAppData so subsequent launches do not depend on its source location.
+    static bool ImportCustomArtwork(const std::filesystem::path& source, std::string& filename, int& width, int& height)
+    {
+        if (!ValidateCustomArtwork(source, width, height))
+            return false;
+        try
+        {
+            const auto directory = CustomArtworkDirectory();
+            if (directory.empty())
+                return false;
+            std::filesystem::create_directories(directory);
+            const std::string importedFilename = source.filename().string();
+            if (importedFilename.empty() || importedFilename.size() > 255 ||
+                importedFilename.find_first_of("/\\:") != std::string::npos)
+                return false;
+            const auto destination = directory / std::filesystem::path(importedFilename);
+            auto temporary = destination;
+            temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
+            std::error_code ec;
+            std::filesystem::copy_file(source, temporary, std::filesystem::copy_options::overwrite_existing, ec);
+            if (ec || !MoveFileExW(temporary.c_str(), destination.c_str(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            {
+                DeleteFileW(temporary.c_str());
+                return false;
+            }
+            filename = importedFilename;
+            return true;
+        }
+        catch (...) { return false; }
+    }
+
+    // Opens the existing Windows common-file dialog with a PNG-only filter and imports the chosen file.
+    static bool BrowseCustomArtwork(std::string& filename, int& width, int& height, bool& fileChosen)
+    {
+        fileChosen = false;
+        std::array<char, 32768> selectedPath{};
+        const std::string initialDirectory = CustomArtworkDirectory().string();
+        static constexpr char filter[] = "PNG images (*.png)\0*.png\0\0";
+        OPENFILENAMEA dialog{};
+        dialog.lStructSize = sizeof(dialog);
+        dialog.hwndOwner = Graphics::GetInstance().GetHWND();
+        dialog.lpstrFilter = filter;
+        dialog.lpstrFile = selectedPath.data();
+        dialog.nMaxFile = static_cast<DWORD>(selectedPath.size());
+        dialog.lpstrInitialDir = initialDirectory.empty() ? nullptr : initialDirectory.c_str();
+        dialog.lpstrDefExt = "png";
+        dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR | OFN_HIDEREADONLY;
+        if (!GetOpenFileNameA(&dialog))
+            return false;
+        fileChosen = true;
+        std::string importedFilename;
+        int importedWidth = 0;
+        int importedHeight = 0;
+        if (!ImportCustomArtwork(std::filesystem::path(selectedPath.data()), importedFilename,
+            importedWidth, importedHeight))
+            return false;
+        filename = std::move(importedFilename);
+        width = importedWidth;
+        height = importedHeight;
+        return true;
     }
 
     // Missing or unreadable settings should never prevent editor startup.
@@ -115,13 +228,48 @@ namespace SplashScreen
             bool changed = ImGui::Checkbox("Enable splash screen", &draft.enabled);
             ImGui::BeginDisabled(!draft.enabled);
             const char* modes[] = { "Single", "Sequential", "Random (one image)" };
+            const int previousMode = draft.mode;
             changed |= ImGui::Combo("Playback", &draft.mode, modes, 3);
+            if (previousMode != draft.mode && draft.mode != Splash::Preferences::Single &&
+                draft.selectedSplash == Splash::Preferences::CustomSplash)
+            {
+                draft.selectedSplash = Splash::Preferences::BlackFlameSplash;
+                changed = true;
+            }
             const char* splashChoices[] = {
                 "Black Flame (TheFletchZone_Splash.png)",
-                "Digital Forge (TFZ_Second.png)"
+                "Digital Forge (TFZ_Second.png)",
+                "Custom"
             };
             ImGui::BeginDisabled(draft.mode != Splash::Preferences::Single);
-            changed |= ImGui::Combo("Selected Splash", &draft.selectedSplash, splashChoices, 2);
+            changed |= ImGui::Combo("Selected Splash", &draft.selectedSplash, splashChoices, 3);
+            if (ImGui::Button("Browse PNG..."))
+            {
+                bool fileChosen = false;
+                if (BrowseCustomArtwork(draft.customImageFilename, draft.customImageWidth, draft.customImageHeight, fileChosen))
+                {
+                    draft.selectedSplash = Splash::Preferences::CustomSplash;
+                    draft.mode = Splash::Preferences::Single;
+                    changed = true;
+                    result = "Custom PNG imported; save settings to apply";
+                }
+                else if (fileChosen || CommDlgExtendedError() != 0)
+                    result = "PNG selection or import failed";
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Clear") &&
+                (!draft.customImageFilename.empty() || draft.selectedSplash == Splash::Preferences::CustomSplash))
+            {
+                draft.customImageFilename.clear();
+                draft.customImageWidth = 0;
+                draft.customImageHeight = 0;
+                if (draft.selectedSplash == Splash::Preferences::CustomSplash)
+                    draft.selectedSplash = Splash::Preferences::BlackFlameSplash;
+                changed = true;
+            }
+            if (!draft.customImageFilename.empty())
+                ImGui::TextDisabled("%s — %d x %d", draft.customImageFilename.c_str(),
+                    draft.customImageWidth, draft.customImageHeight);
             ImGui::EndDisabled();
             const char* loadingBarThemes[] = { "Automatic", "Black Flame", "Digital Forge" };
             changed |= ImGui::Combo("Loading Bar Theme", &draft.loadingBarTheme, loadingBarThemes, 3);
@@ -281,12 +429,15 @@ namespace SplashScreen
     }
 
     // Maps the persisted artwork choice to its path, keeping artwork selection independent from sequence slots.
-    static const char* SelectedSplashPath(int selection, const char* blackFlamePath, const char* digitalForgePath)
+    static const char* SelectedSplashPath(int selection, const char* blackFlamePath, const char* digitalForgePath,
+        const char* customPath)
     {
         switch (selection)
         {
         case Splash::Preferences::DigitalForgeSplash:
             return digitalForgePath;
+        case Splash::Preferences::CustomSplash:
+            return customPath;
         case Splash::Preferences::BlackFlameSplash:
         default:
             return blackFlamePath;
@@ -326,6 +477,7 @@ namespace SplashScreen
         // Keep both stable artwork slots available so decode or upload failure can select the alternate.
         const char* primary = imagePath ? imagePath : "Assets/Splash/TheFletchZone_Splash.png";
         const char* secondary = "Assets/Splash/TFZ_Second.png";
+        const std::string customPath = CustomArtworkPath(s_bootPreferences.customImageFilename).string();
         std::minstd_rand rng(static_cast<unsigned>(GetTickCount64() ^ GetCurrentProcessId()));
         const bool reverse = s_bootPreferences.mode == Splash::Preferences::RandomOne &&
             std::bernoulli_distribution{ 0.5 }(rng);
@@ -333,12 +485,11 @@ namespace SplashScreen
         bool secondReady = false;
         if (s_bootPreferences.mode == Splash::Preferences::Single)
         {
-            const int alternateSelection = s_bootPreferences.selectedSplash ==
-                Splash::Preferences::DigitalForgeSplash
-                ? Splash::Preferences::BlackFlameSplash
-                : Splash::Preferences::DigitalForgeSplash;
-            const char* selected = SelectedSplashPath(s_bootPreferences.selectedSplash, primary, secondary);
-            const char* alternate = SelectedSplashPath(alternateSelection, primary, secondary);
+            const int alternateSelection = s_bootPreferences.selectedSplash == Splash::Preferences::BlackFlameSplash
+                ? Splash::Preferences::DigitalForgeSplash
+                : Splash::Preferences::BlackFlameSplash;
+            const char* selected = SelectedSplashPath(s_bootPreferences.selectedSplash, primary, secondary, customPath.c_str());
+            const char* alternate = SelectedSplashPath(alternateSelection, primary, secondary, customPath.c_str());
             firstReady = LoadSplashImage(selected);
             secondReady = LoadSplashImage(alternate);
         }
@@ -923,8 +1074,13 @@ namespace SplashScreen
     // Identifies the secondary splash artwork without coupling presentation to its sequence slot.
     static bool IsDigitalForgeSplash()
     {
-        return s_currentImage < s_images.size() &&
-            std::filesystem::path(s_images[s_currentImage].path).filename() == "TFZ_Second.png";
+        if (s_currentImage >= s_images.size())
+            return false;
+        const std::filesystem::path currentPath(s_images[s_currentImage].path);
+        if (!s_bootPreferences.customImageFilename.empty() &&
+            currentPath.lexically_normal() == CustomArtworkPath(s_bootPreferences.customImageFilename).lexically_normal())
+            return false;
+        return currentPath.filename() == "TFZ_Second.png";
     }
 
     // Resolves automatic or manual bar styling from the active artwork; callers restrict animated styles to Cinematic mode.

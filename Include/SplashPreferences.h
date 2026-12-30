@@ -1,6 +1,8 @@
 #pragma once
 #include <cmath>
+#include <cctype>
 #include <istream>
+#include <iomanip>
 #include <ostream>
 #include <string>
 
@@ -10,13 +12,16 @@ namespace Splash
     {
         enum Mode { Single, Sequential, RandomOne };
         enum PresentationStyle { Classic, Minimal, Cinematic, ArtworkOnly };
-        enum SelectedSplash { BlackFlameSplash, DigitalForgeSplash };
+        enum SelectedSplash { BlackFlameSplash, DigitalForgeSplash, CustomSplash };
         enum LoadingBarTheme { Automatic, BlackFlameBar, DigitalForgeBar };
         bool enabled = true;
         int mode = Sequential;
         int presentationStyle = Cinematic;
         int selectedSplash = BlackFlameSplash;
         int loadingBarTheme = Automatic;
+        std::string customImageFilename;
+        int customImageWidth = 0;
+        int customImageHeight = 0;
         float minimum = 1.75f;
         float fade = 1.0f / 0.9f;
         bool progress = true;
@@ -25,10 +30,28 @@ namespace Splash
         // Reject invalid manual edits before they can affect startup or fade timing.
         bool Valid() const
         {
+            bool pngFilename = customImageFilename.size() >= 4;
+            if (pngFilename)
+            {
+                const std::string extension = customImageFilename.substr(customImageFilename.size() - 4);
+                pngFilename = extension[0] == '.' && std::tolower(static_cast<unsigned char>(extension[1])) == 'p' &&
+                    std::tolower(static_cast<unsigned char>(extension[2])) == 'n' &&
+                    std::tolower(static_cast<unsigned char>(extension[3])) == 'g';
+            }
             return mode >= Single && mode <= RandomOne &&
                 presentationStyle >= Classic && presentationStyle <= ArtworkOnly &&
-                selectedSplash >= BlackFlameSplash && selectedSplash <= DigitalForgeSplash &&
+                selectedSplash >= BlackFlameSplash && selectedSplash <= CustomSplash &&
                 loadingBarTheme >= Automatic && loadingBarTheme <= DigitalForgeBar &&
+                (selectedSplash != CustomSplash || (mode == Single && !customImageFilename.empty())) &&
+                (customImageFilename.empty()
+                    ? customImageWidth == 0 && customImageHeight == 0
+                    : customImageFilename.size() <= 255 &&
+                        customImageFilename.find_first_of("/\\:") == std::string::npos &&
+                        customImageFilename != "." && customImageFilename != ".." &&
+                        pngFilename &&
+                        customImageWidth > 0 && customImageWidth <= 16384 &&
+                        customImageHeight > 0 && customImageHeight <= 16384 &&
+                        static_cast<long long>(customImageWidth) * customImageHeight <= 100000000LL) &&
                 std::isfinite(minimum) && minimum >= 0.25f && minimum <= 15.0f &&
                 std::isfinite(fade) && fade >= 0.1f && fade <= 5.0f;
         }
@@ -39,19 +62,23 @@ namespace Splash
             Preferences p;
             std::string version, extra;
             if (!(input >> version) || (version != "TFZ-Splash-1" && version != "TFZ-Splash-2" &&
-                version != "TFZ-Splash-3"))
+                version != "TFZ-Splash-3" && version != "TFZ-Splash-4"))
                 return {};
 
             if (!(input >> p.enabled >> p.mode))
                 return {};
-            if (version == "TFZ-Splash-2" || version == "TFZ-Splash-3")
+            if (version == "TFZ-Splash-2" || version == "TFZ-Splash-3" || version == "TFZ-Splash-4")
             {
                 if (!(input >> p.presentationStyle))
                     return {};
             }
             else
                 p.presentationStyle = Classic;
-            if (version == "TFZ-Splash-3" && !(input >> p.selectedSplash >> p.loadingBarTheme))
+            if ((version == "TFZ-Splash-3" || version == "TFZ-Splash-4") &&
+                !(input >> p.selectedSplash >> p.loadingBarTheme))
+                return {};
+            if (version == "TFZ-Splash-4" && !(input >> std::quoted(p.customImageFilename) >>
+                p.customImageWidth >> p.customImageHeight))
                 return {};
             if (!(input >> p.minimum >> p.fade >> p.progress >> p.status) ||
                 !p.Valid() || (input >> extra))
@@ -63,8 +90,9 @@ namespace Splash
         void Write(std::ostream& out) const
         {
             out.precision(9);
-            out << "TFZ-Splash-3 " << enabled << ' ' << mode << ' ' << presentationStyle << ' '
-                << selectedSplash << ' ' << loadingBarTheme << ' ' << minimum << ' '
+            out << "TFZ-Splash-4 " << enabled << ' ' << mode << ' ' << presentationStyle << ' '
+                << selectedSplash << ' ' << loadingBarTheme << ' ' << std::quoted(customImageFilename) << ' '
+                << customImageWidth << ' ' << customImageHeight << ' ' << minimum << ' '
                 << fade << ' ' << progress << ' ' << status << '\n';
         }
     };
