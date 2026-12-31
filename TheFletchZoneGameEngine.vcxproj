@@ -71,8 +71,11 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
-    <TargetName>TheFletchZoneGameEngine</TargetName>
+    <TargetName>TFZEngine</TargetName>
     <AllProjectIncludesArePublic>false</AllProjectIncludesArePublic>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <TargetName>TFZEngine</TargetName>
   </PropertyGroup>
   <PropertyGroup Label="Vcpkg">
     <VcpkgEnableManifest>true</VcpkgEnableManifest>
@@ -124,7 +127,7 @@
       <AdditionalDependencies>d3d12.lib;dxgi.lib;d3dcompiler.lib;dxguid.lib;XInput.lib;DirectXTex.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <ShowProgress>LinkVerboseLib</ShowProgress>
       <LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration>
-      <OutputFile>C:\Users\fchil\source\repos\TheFletchZoneGameEngine\x64\Debug\TheFletchZoneGameEngine.exe</OutputFile>
+      <OutputFile>$(OutDir)$(TargetName)$(TargetExt)</OutputFile>
       <AdditionalManifestDependencies>%(AdditionalManifestDependencies)</AdditionalManifestDependencies>
       <AdditionalLibraryDirectories>C:\Users\fchil\source\repos\vcpkg\packages\directx-dxc_x64-windows\lib;C:\Users\fchil\source\repos\TheFletchZoneGameEngine\vcpkg_installed\vcpkg\pkgs\directxtk12_x64-windows\lib\pkgconfig;%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>

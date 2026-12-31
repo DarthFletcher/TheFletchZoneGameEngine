@@ -21,6 +21,11 @@ namespace EngineVersion
         return std::format("{}.{}.{}", Major, Minor, Patch);
     }
 
+    inline std::string GetWindowTitle()
+    {
+        return std::format("{} v{} {}", ProductName, GetVersionString(), DevelopmentStage);
+    }
+
     // Returns the build configuration selected by the active compiler configuration.
     inline constexpr std::string_view GetBuildConfiguration()
     {

@@ -483,11 +483,14 @@ bool Engine::InitializeWindow(HINSTANCE hInstance, int nCmdShow) {
 
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
 
+    const std::string windowTitle = EngineVersion::GetWindowTitle();
+    const std::wstring wideWindowTitle(windowTitle.begin(), windowTitle.end());
+
     // ✅ Create the window
     hWnd = CreateWindowEx(
         0,
         L"3DGameEngine",
-        L"TheFletchZone's 3D Game Engine",
+        wideWindowTitle.c_str(),
         WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT,
         1280, 720,
