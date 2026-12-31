@@ -175,7 +175,7 @@ bool Engine::IsMouseCapturedByUI()
         return false;
 
     ImGuiIO& io = ImGui::GetIO();
-    return io.WantCaptureMouse;
+    return io.WantCaptureMouse || SplashScreen::IsPreviewActive();
 }
 
 // Reports whether ImGui currently owns keyboard input for the active frame.
@@ -185,7 +185,7 @@ bool Engine::IsKeyboardCapturedByUI()
         return false;
 
     ImGuiIO& io = ImGui::GetIO();
-    return io.WantCaptureKeyboard;
+    return io.WantCaptureKeyboard || SplashScreen::IsPreviewActive();
 }
 
 // ==========================================

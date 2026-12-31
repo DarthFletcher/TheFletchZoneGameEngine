@@ -11,6 +11,7 @@
 #include "Graphics.h"
 #include "BootProgress.h"
 #include "SplashPreferences.h"
+#include "Engine.h"
 #include <Windows.h>
 #include <commdlg.h>
 #include <filesystem>
@@ -206,6 +207,18 @@ namespace SplashScreen
     static ID3D12Device* s_splashPreviewDevice = nullptr;
     static ID3D12DescriptorHeap* s_splashPreviewHeap = nullptr;
 
+    struct LiveSplashPreview
+    {
+        Splash::Preferences preferences;
+        std::vector<std::string> paths;
+        double elapsed = 0.0;
+        float progress = 0.0f;
+        float alpha = 1.0f;
+        bool active = false;
+    };
+
+    static LiveSplashPreview s_livePreview;
+
     // Releases cached preview resources after the graphics queue has been fenced during renderer shutdown.
     void ReleasePreviewResources()
     {
@@ -304,6 +317,8 @@ namespace SplashScreen
         }
     }
 
+    static bool StartLivePreview(const Splash::Preferences& preferences);
+
     static bool DrawSplashTimingControl(const char* label, float& value, float minValue, float maxValue, float step)
     {
         bool changed = false;
@@ -390,8 +405,17 @@ namespace SplashScreen
             }
             ImGui::EndDisabled();
             DrawSplashPreview(draft);
+            ImGui::BeginDisabled(Engine::GetState() != Engine::State::Editing || s_livePreview.active);
+            if (ImGui::Button("Preview Splash"))
+                result = StartLivePreview(draft) ? "Preview running; press Escape to close" : "Preview could not be started";
+            ImGui::EndDisabled();
             const char* loadingBarThemes[] = { "Automatic", "Black Flame", "Digital Forge" };
             changed |= ImGui::Combo("Loading Bar Theme", &draft.loadingBarTheme, loadingBarThemes, 3);
+            ImGui::BeginDisabled(draft.mode != Splash::Preferences::Sequential);
+            const char* transitionEffects[] = { "None", "Crossfade", "Fade Through Black" };
+            changed |= ImGui::Combo("Transition", &draft.transitionEffect, transitionEffects, 3);
+            changed |= DrawSplashTimingControl("Transition duration", draft.transitionDuration, 0.10f, 3.00f, 0.05f);
+            ImGui::EndDisabled();
             if (ImGui::BeginMenu("Presentation Style"))
             {
                 const char* styles[] = { "Classic", "Minimal", "Cinematic", "Artwork Only" };
@@ -440,6 +464,10 @@ namespace SplashScreen
     static Splash::SplashSequence s_sequence;
     static std::vector<SplashImageRecord> s_images;
     static std::size_t s_currentImage = 0;
+    static std::size_t s_transitionFromImage = 0;
+    static double s_transitionStart = 0.0;
+    static float s_activeTransitionDuration = 0.0f;
+    static bool s_transitionActive = false;
     static std::string statusMessage;         // Status text below splash
     static float splashRemaining = 0.0f; // For future fade-out effect
 
@@ -495,6 +523,46 @@ namespace SplashScreen
             return false;
         s_currentImage = *slot;
         return true;
+    }
+
+    // Returns the normalized, frame-rate-independent progress of the active artwork transition.
+    static float SplashTransitionProgress()
+    {
+        if (!s_transitionActive || s_activeTransitionDuration <= 0.0f)
+            return 1.0f;
+        const float progress = std::clamp(static_cast<float>((s_elapsedSinceShow - s_transitionStart) /
+            s_activeTransitionDuration), 0.0f, 1.0f);
+        if (progress >= 1.0f)
+            s_transitionActive = false;
+        return progress;
+    }
+
+    // Moves the displayed image only after its texture is ready and starts an appropriately time-clamped sequential transition.
+    static void UpdateDisplayedSplashSelection()
+    {
+        const auto slot = s_sequence.CurrentSlot();
+        if (!slot || *slot >= s_images.size() || !s_images[*slot].uploaded)
+            return;
+        const std::size_t target = *slot;
+        if (target == s_currentImage)
+            return;
+
+        s_transitionActive = false;
+        if (s_bootPreferences.mode == Splash::Preferences::Sequential &&
+            s_bootPreferences.transitionEffect != Splash::Preferences::NoTransition)
+        {
+            const float availableTime = (std::max)(0.0f,
+                s_minShowTime - static_cast<float>(s_elapsedSinceShow));
+            const float duration = (std::min)(s_bootPreferences.transitionDuration, availableTime);
+            if (duration > 0.0f)
+            {
+                s_transitionFromImage = s_currentImage;
+                s_transitionStart = s_elapsedSinceShow;
+                s_activeTransitionDuration = duration;
+                s_transitionActive = true;
+            }
+        }
+        s_currentImage = target;
     }
 
     static void DrawCenteredSplashImage(ImGuiViewport* vp, float alpha);
@@ -583,6 +651,8 @@ namespace SplashScreen
         s_images.clear();
         s_sequence = Splash::SplashSequence{};
         s_currentImage = 0;
+        s_transitionActive = false;
+        s_activeTransitionDuration = 0.0f;
 
         s_bootPreferences = LoadPreferences();
         s_minShowTime = s_bootPreferences.minimum;
@@ -626,12 +696,15 @@ namespace SplashScreen
         }
 
         s_sequence.SelectNextAvailable();
+        SyncCurrentImage();
         s_state = SplashState::ImageDecoded;
         s_fadeAlpha = 1.0f;
         s_displayedProgress = 0.0f;
         s_flameAnimationTime = 0.0;
         s_completionGlowRemaining = 0.0f;
         s_completionGlowTriggered = false;
+        s_transitionActive = false;
+        s_activeTransitionDuration = 0.0f;
         s_failureLogged = false;
         s_fallbackLogged = false;
         s_completionLogged = false;
@@ -877,25 +950,35 @@ namespace SplashScreen
         const ImVec2 screen = vp->Size;
         if (screen.x <= 0 || screen.y <= 0)
             return;
-
-        const float aspect = (image.height > 0) ? ((float)image.width / (float)image.height) : 1.0f;
-        const float targetHeight = (std::min)(screen.y * 0.70f, screen.x * 0.80f / aspect);
-        const float targetWidth = targetHeight * aspect;
-
-        const float x0 = vp->Pos.x + (screen.x - targetWidth) * 0.5f;
-        const float y0 = vp->Pos.y + (screen.y - targetHeight) * 0.5f;
-        const ImVec2 pos(x0, y0);
-
-        const ImU32 tint = IM_COL32(255, 255, 255, (int)(std::clamp(alpha, 0.0f, 1.0f) * 255.0f));
-
-        draw->AddImage(
-            image.texture,
-            pos,
-            ImVec2(pos.x + targetWidth, pos.y + targetHeight),
-            ImVec2(0, 0),
-            ImVec2(1, 1),
-            tint);
-
+        const auto drawImage = [&](const SplashImageRecord& artwork, float imageAlpha)
+        {
+            if (!artwork.texture || artwork.width <= 0 || artwork.height <= 0 || imageAlpha <= 0.0f)
+                return;
+            const float aspect = static_cast<float>(artwork.width) / static_cast<float>(artwork.height);
+            const float targetHeight = (std::min)(screen.y * 0.70f, screen.x * 0.80f / aspect);
+            const float targetWidth = targetHeight * aspect;
+            const ImVec2 pos(vp->Pos.x + (screen.x - targetWidth) * 0.5f,
+                vp->Pos.y + (screen.y - targetHeight) * 0.5f);
+            draw->AddImage(artwork.texture, pos, ImVec2(pos.x + targetWidth, pos.y + targetHeight),
+                ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255,
+                    static_cast<int>(std::clamp(imageAlpha, 0.0f, 1.0f) * 255.0f)));
+        };
+        const float transition = SplashTransitionProgress();
+        if (s_transitionActive && s_transitionFromImage < s_images.size() &&
+            s_images[s_transitionFromImage].uploaded)
+        {
+            const bool throughBlack = s_bootPreferences.transitionEffect == Splash::Preferences::FadeThroughBlack;
+            drawImage(s_images[s_transitionFromImage], alpha * (throughBlack ? 1.0f - (std::min)(transition * 2.0f, 1.0f) : 1.0f));
+            if (throughBlack)
+            {
+                const float black = 1.0f - std::abs(transition * 2.0f - 1.0f);
+                draw->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + screen.x, vp->Pos.y + screen.y),
+                    IM_COL32(0, 0, 0, static_cast<int>(std::clamp(black * alpha, 0.0f, 1.0f) * 255.0f)));
+            }
+            drawImage(image, alpha * (throughBlack ? (std::max)(transition * 2.0f - 1.0f, 0.0f) : transition));
+        }
+        else
+            drawImage(image, alpha);
     }
 
     // Resolves the latest visible boot message consistently across non-classic styles.
@@ -917,8 +1000,6 @@ namespace SplashScreen
     {
         if (!vp || s_currentImage >= s_images.size() || !s_images[s_currentImage].texture)
             return;
-        SplashImageRecord& image = s_images[s_currentImage];
-
         ImDrawList* draw = ImGui::GetBackgroundDrawList(vp);
         if (!draw)
             return;
@@ -928,35 +1009,49 @@ namespace SplashScreen
         if (screenSize.x <= 1.0f || screenSize.y <= 1.0f)
             return;
 
-        const float imageAspect = (image.height > 0) ? (static_cast<float>(image.width) / static_cast<float>(image.height)) : 1.0f;
-        const float screenAspect = screenSize.x / screenSize.y;
-
-        ImVec2 uvMin(0.0f, 0.0f);
-        ImVec2 uvMax(1.0f, 1.0f);
-        if (imageAspect > screenAspect)
-        {
-            const float visibleU = screenAspect / imageAspect;
-            const float crop = (1.0f - visibleU) * 0.5f;
-            uvMin.x = crop;
-            uvMax.x = 1.0f - crop;
-        }
-        else if (imageAspect < screenAspect)
-        {
-            const float visibleV = imageAspect / screenAspect;
-            const float crop = (1.0f - visibleV) * 0.5f;
-            uvMin.y = crop;
-            uvMax.y = 1.0f - crop;
-        }
-
         const float clampedAlpha = std::clamp(alpha, 0.0f, 1.0f);
-        const ImU32 tint = IM_COL32(255, 255, 255, static_cast<int>(clampedAlpha * 255.0f));
-        draw->AddImage(
-            image.texture,
-            screenPos,
-            ImVec2(screenPos.x + screenSize.x, screenPos.y + screenSize.y),
-            uvMin,
-            uvMax,
-            tint);
+        const auto drawImage = [&](const SplashImageRecord& artwork, float imageAlpha)
+        {
+            if (!artwork.texture || artwork.width <= 0 || artwork.height <= 0 || imageAlpha <= 0.0f)
+                return;
+            const float imageAspect = static_cast<float>(artwork.width) / static_cast<float>(artwork.height);
+            const float screenAspect = screenSize.x / screenSize.y;
+            ImVec2 uvMin(0.0f, 0.0f);
+            ImVec2 uvMax(1.0f, 1.0f);
+            if (imageAspect > screenAspect)
+            {
+                const float crop = (1.0f - screenAspect / imageAspect) * 0.5f;
+                uvMin.x = crop;
+                uvMax.x = 1.0f - crop;
+            }
+            else if (imageAspect < screenAspect)
+            {
+                const float crop = (1.0f - imageAspect / screenAspect) * 0.5f;
+                uvMin.y = crop;
+                uvMax.y = 1.0f - crop;
+            }
+            draw->AddImage(artwork.texture, screenPos,
+                ImVec2(screenPos.x + screenSize.x, screenPos.y + screenSize.y), uvMin, uvMax,
+                IM_COL32(255, 255, 255, static_cast<int>(std::clamp(imageAlpha, 0.0f, 1.0f) * 255.0f)));
+        };
+        const float transition = SplashTransitionProgress();
+        if (s_transitionActive && s_transitionFromImage < s_images.size() &&
+            s_images[s_transitionFromImage].uploaded)
+        {
+            const bool throughBlack = s_bootPreferences.transitionEffect == Splash::Preferences::FadeThroughBlack;
+            drawImage(s_images[s_transitionFromImage], clampedAlpha *
+                (throughBlack ? 1.0f - (std::min)(transition * 2.0f, 1.0f) : 1.0f));
+            if (throughBlack)
+            {
+                const float black = 1.0f - std::abs(transition * 2.0f - 1.0f);
+                draw->AddRectFilled(screenPos, ImVec2(screenPos.x + screenSize.x, screenPos.y + screenSize.y),
+                    IM_COL32(0, 0, 0, static_cast<int>(black * clampedAlpha * 255.0f)));
+            }
+            drawImage(s_images[s_currentImage], clampedAlpha *
+                (throughBlack ? (std::max)(transition * 2.0f - 1.0f, 0.0f) : transition));
+        }
+        else
+            drawImage(s_images[s_currentImage], clampedAlpha);
 
         if (darken)
         {
@@ -1190,16 +1285,22 @@ namespace SplashScreen
         }
     }
 
-    // Identifies the secondary splash artwork without coupling presentation to its sequence slot.
-    static bool IsDigitalForgeSplash()
+    // Identifies Digital Forge artwork for a stable image slot, excluding imported custom filenames.
+    static bool IsDigitalForgeSplashAt(std::size_t imageIndex)
     {
-        if (s_currentImage >= s_images.size())
+        if (imageIndex >= s_images.size())
             return false;
-        const std::filesystem::path currentPath(s_images[s_currentImage].path);
+        const std::filesystem::path currentPath(s_images[imageIndex].path);
         if (!s_bootPreferences.customImageFilename.empty() &&
             currentPath.lexically_normal() == CustomArtworkPath(s_bootPreferences.customImageFilename).lexically_normal())
             return false;
         return currentPath.filename() == "TFZ_Second.png";
+    }
+
+    // Identifies the currently displayed artwork for automatic loading-bar theme selection.
+    static bool IsDigitalForgeSplash()
+    {
+        return IsDigitalForgeSplashAt(s_currentImage);
     }
 
     // Resolves automatic or manual bar styling from the active artwork; callers restrict animated styles to Cinematic mode.
@@ -1256,13 +1357,28 @@ namespace SplashScreen
         const float bottom = max.y - 66.0f * scale + downwardOffset;
         if (s_bootPreferences.progress)
         {
-            if (UseDigitalForgeLoadingBar())
-                DrawDigitalForgeLoadingBar(draw, ImVec2(left, bottom), barWidth, barHeight,
-                    s_displayedProgress, scale, alphaScale, s_flameAnimationTime,
-                    s_completionGlowRemaining / 0.75f);
+            const float transition = SplashTransitionProgress();
+            const bool blendThemes = s_transitionActive &&
+                s_bootPreferences.loadingBarTheme == Splash::Preferences::Automatic &&
+                s_transitionFromImage < s_images.size() &&
+                IsDigitalForgeSplashAt(s_transitionFromImage) != IsDigitalForgeSplashAt(s_currentImage);
+            const auto drawTheme = [&](bool digitalForge, float themeAlpha)
+            {
+                if (digitalForge)
+                    DrawDigitalForgeLoadingBar(draw, ImVec2(left, bottom), barWidth, barHeight,
+                        s_displayedProgress, scale, themeAlpha, s_flameAnimationTime,
+                        s_completionGlowRemaining / 0.75f);
+                else
+                    DrawBlackFlameLoadingBar(draw, ImVec2(left, bottom), barWidth, barHeight,
+                        s_displayedProgress, scale, themeAlpha, s_flameAnimationTime);
+            };
+            if (blendThemes)
+            {
+                drawTheme(IsDigitalForgeSplashAt(s_transitionFromImage), alphaScale);
+                drawTheme(IsDigitalForgeSplashAt(s_currentImage), alphaScale * transition);
+            }
             else
-                DrawBlackFlameLoadingBar(draw, ImVec2(left, bottom), barWidth, barHeight,
-                    s_displayedProgress, scale, alphaScale, s_flameAnimationTime);
+                drawTheme(UseDigitalForgeLoadingBar(), alphaScale);
             draw->AddText(ImVec2(left + barWidth + percentGap,
                 bottom + (barHeight - percentSize.y) * 0.5f),
                 IM_COL32(255, 255, 255, (int)(255.0f * alphaScale)), percent.c_str());
@@ -1278,6 +1394,355 @@ namespace SplashScreen
     static void DrawArtworkOnlySplash(ImGuiViewport* vp, float alpha)
     {
         DrawCoverSplashImage(vp, alpha, false);
+    }
+
+    // Resolves and caches artwork using the editor preview cache without borrowing startup image records.
+    static SplashPreviewRecord* GetLivePreviewArtwork(const std::string& path)
+    {
+        if (path.empty())
+            return nullptr;
+
+        auto [entry, inserted] = s_splashPreviews.try_emplace(path);
+        SplashPreviewRecord& preview = entry->second;
+        if (inserted)
+        {
+            int channels = 0;
+            unsigned char* pixels = ImGuiUtils::LoadImageCPU(path.c_str(), preview.width, preview.height, channels);
+            if (pixels)
+            {
+                preview.texture = ImGuiUtils::CreateTextureFromMemory(pixels, preview.width, preview.height, channels);
+                ImGuiUtils::FreeCPUImage(pixels);
+            }
+            preview.unavailable = !preview.texture;
+            if (preview.unavailable)
+            {
+                preview.width = 0;
+                preview.height = 0;
+            }
+        }
+        return &preview;
+    }
+
+    // Starts a single preview transaction from the live draft, choosing a private playback order and timer.
+    static bool StartLivePreview(const Splash::Preferences& preferences)
+    {
+        if (Engine::GetState() != Engine::State::Editing || s_livePreview.active)
+            return false;
+
+        LiveSplashPreview preview{};
+        preview.preferences = preferences;
+        const std::string blackFlame = "Assets/Splash/TheFletchZone_Splash.png";
+        const std::string digitalForge = "Assets/Splash/TFZ_Second.png";
+        const std::string custom = CustomArtworkPath(preferences.customImageFilename).string();
+        if (preferences.mode == Splash::Preferences::Single)
+        {
+            switch (preferences.selectedSplash)
+            {
+            case Splash::Preferences::DigitalForgeSplash:
+                preview.paths.push_back(digitalForge);
+                break;
+            case Splash::Preferences::CustomSplash:
+                preview.paths.push_back(custom);
+                break;
+            case Splash::Preferences::BlackFlameSplash:
+            default:
+                preview.paths.push_back(blackFlame);
+                break;
+            }
+        }
+        else if (preferences.mode == Splash::Preferences::RandomOne)
+        {
+            std::minstd_rand rng(static_cast<unsigned>(GetTickCount64() ^ GetCurrentProcessId()));
+            preview.paths.push_back(std::bernoulli_distribution{ 0.5 }(rng) ? digitalForge : blackFlame);
+        }
+        else
+        {
+            preview.paths = { blackFlame, digitalForge };
+        }
+
+        preview.active = true;
+        s_livePreview = std::move(preview);
+        return true;
+    }
+
+    // Draws a cached preview image with cover cropping that follows current viewport dimensions.
+    static void DrawLivePreviewArtwork(ImDrawList* draw, ImVec2 min, ImVec2 size,
+        const SplashPreviewRecord* artwork, float alpha)
+    {
+        if (!draw || !artwork || !artwork->texture || artwork->width <= 0 || artwork->height <= 0 ||
+            size.x <= 1.0f || size.y <= 1.0f)
+            return;
+
+        const float imageAspect = static_cast<float>(artwork->width) / static_cast<float>(artwork->height);
+        const float viewportAspect = size.x / size.y;
+        ImVec2 uvMin(0.0f, 0.0f);
+        ImVec2 uvMax(1.0f, 1.0f);
+        if (imageAspect > viewportAspect)
+        {
+            const float visibleU = viewportAspect / imageAspect;
+            uvMin.x = (1.0f - visibleU) * 0.5f;
+            uvMax.x = 1.0f - uvMin.x;
+        }
+        else if (imageAspect < viewportAspect)
+        {
+            const float visibleV = imageAspect / viewportAspect;
+            uvMin.y = (1.0f - visibleV) * 0.5f;
+            uvMax.y = 1.0f - uvMin.y;
+        }
+        draw->AddImage(artwork->texture, min, ImVec2(min.x + size.x, min.y + size.y), uvMin, uvMax,
+            IM_COL32(255, 255, 255, static_cast<int>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f)));
+    }
+
+    // Blends available preview textures in-place using the selected effect and caller-owned draw list.
+    static void DrawLivePreviewTransition(ImDrawList* draw, ImVec2 min, ImVec2 size,
+        const SplashPreviewRecord* outgoing, const SplashPreviewRecord* incoming, float alpha,
+        int effect, float progress)
+    {
+        if (!outgoing || !outgoing->texture || !incoming || !incoming->texture || progress >= 1.0f)
+        {
+            DrawLivePreviewArtwork(draw, min, size, incoming ? incoming : outgoing, alpha);
+            return;
+        }
+        const bool throughBlack = effect == Splash::Preferences::FadeThroughBlack;
+        const float outgoingAlpha = alpha * (throughBlack ? 1.0f - (std::min)(progress * 2.0f, 1.0f) : 1.0f - progress);
+        const float incomingAlpha = alpha * (throughBlack ? (std::max)(progress * 2.0f - 1.0f, 0.0f) : progress);
+        DrawLivePreviewArtwork(draw, min, size, outgoing, outgoingAlpha);
+        if (throughBlack)
+        {
+            const float black = 1.0f - std::abs(progress * 2.0f - 1.0f);
+            draw->AddRectFilled(min, ImVec2(min.x + size.x, min.y + size.y),
+                IM_COL32(0, 0, 0, static_cast<int>(std::clamp(black * alpha, 0.0f, 1.0f) * 255.0f)));
+        }
+        DrawLivePreviewArtwork(draw, min, size, incoming, incomingAlpha);
+    }
+
+    // Draws preview-only progress with the selected automatic or manual loading-bar theme.
+    static void DrawLivePreviewBar(ImDrawList* draw, ImVec2 min, float width, float height, float scale, float alpha,
+        float progress, double animationTime, const Splash::Preferences& preferences, bool digitalForge,
+        bool transitionActive = false, bool outgoingDigitalForge = false, float transitionProgress = 1.0f)
+    {
+        if (!preferences.progress || !draw || width <= 0.0f || height <= 0.0f)
+            return;
+
+        const bool useDigitalForge = preferences.loadingBarTheme == Splash::Preferences::DigitalForgeBar ||
+            (preferences.loadingBarTheme == Splash::Preferences::Automatic && digitalForge);
+        const bool useOutgoingDigitalForge = preferences.loadingBarTheme == Splash::Preferences::Automatic && outgoingDigitalForge;
+        if (transitionActive && preferences.loadingBarTheme == Splash::Preferences::Automatic &&
+            useDigitalForge != useOutgoingDigitalForge)
+        {
+            const auto drawTheme = [&](bool digital, float themeAlpha)
+            {
+                if (digital)
+                    DrawDigitalForgeLoadingBar(draw, min, width, height, progress, scale, themeAlpha, animationTime, 0.0f);
+                else
+                    DrawBlackFlameLoadingBar(draw, min, width, height, progress, scale, themeAlpha, animationTime);
+            };
+            drawTheme(useOutgoingDigitalForge, alpha);
+            drawTheme(useDigitalForge, alpha * transitionProgress);
+            return;
+        }
+        if (useDigitalForge)
+            DrawDigitalForgeLoadingBar(draw, min, width, height, progress, scale, alpha, animationTime, 0.0f);
+        else
+            DrawBlackFlameLoadingBar(draw, min, width, height, progress, scale, alpha, animationTime);
+    }
+
+    // Renders an editor-blocking splash replay with independent timing, fading, artwork selection, and progress.
+    void DrawPreviewOverlay()
+    {
+        if (!s_livePreview.active)
+            return;
+        if (Engine::GetState() != Engine::State::Editing || !ImGui::GetCurrentContext())
+        {
+            s_livePreview.active = false;
+            return;
+        }
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        {
+            s_livePreview.active = false;
+            return;
+        }
+
+        ImGuiViewport* viewport = ImGui::GetMainViewport();
+        if (!viewport || viewport->Size.x <= 1.0f || viewport->Size.y <= 1.0f)
+            return;
+
+        const float dt = (std::max)(ImGui::GetIO().DeltaTime, 0.0f);
+        const float minimum = (std::max)(s_livePreview.preferences.minimum, 0.25f);
+        s_livePreview.elapsed += dt;
+        s_livePreview.progress = std::clamp(static_cast<float>(s_livePreview.elapsed / minimum), 0.0f, 1.0f);
+        if (s_livePreview.elapsed > minimum)
+            s_livePreview.alpha = std::clamp(1.0f - static_cast<float>((s_livePreview.elapsed - minimum) /
+                (std::max)(s_livePreview.preferences.fade, 0.1f)), 0.0f, 1.0f);
+        if (s_livePreview.alpha <= 0.0f)
+        {
+            s_livePreview.active = false;
+            return;
+        }
+
+        std::array<std::string, 2> availablePaths{};
+        std::array<SplashPreviewRecord*, 2> availableArtwork{};
+        std::size_t availableCount = 0;
+        for (const std::string& path : s_livePreview.paths)
+        {
+            SplashPreviewRecord* candidate = GetLivePreviewArtwork(path);
+            if (candidate && candidate->texture && availableCount < availablePaths.size())
+            {
+                availablePaths[availableCount] = path;
+                availableArtwork[availableCount] = candidate;
+                ++availableCount;
+            }
+        }
+
+        std::size_t imageIndex = 0;
+        std::string activeArtworkPath = availableCount ? availablePaths[0] : std::string{};
+        std::string outgoingArtworkPath;
+        SplashPreviewRecord* outgoingArtwork = nullptr;
+        SplashPreviewRecord* artwork = availableCount ? availableArtwork[0] : nullptr;
+        bool previewTransitionActive = false;
+        float previewTransitionProgress = 1.0f;
+        if (s_livePreview.preferences.mode == Splash::Preferences::Sequential && availableCount > 1)
+        {
+            const double slotDuration = static_cast<double>(minimum) / static_cast<double>(availableCount);
+            imageIndex = (std::min)(static_cast<std::size_t>(s_livePreview.elapsed / slotDuration), availableCount - 1);
+            activeArtworkPath = availablePaths[imageIndex];
+            artwork = availableArtwork[imageIndex];
+            if (imageIndex > 0 && s_livePreview.preferences.transitionEffect != Splash::Preferences::NoTransition)
+            {
+                const double boundary = slotDuration * static_cast<double>(imageIndex);
+                const double duration = (std::min)(static_cast<double>(s_livePreview.preferences.transitionDuration),
+                    (std::min)(slotDuration, static_cast<double>(minimum) - boundary));
+                const double elapsedInTransition = s_livePreview.elapsed - boundary;
+                if (duration > 0.0 && elapsedInTransition >= 0.0 && elapsedInTransition < duration)
+                {
+                    outgoingArtwork = availableArtwork[imageIndex - 1];
+                    outgoingArtworkPath = availablePaths[imageIndex - 1];
+                    previewTransitionActive = true;
+                    previewTransitionProgress = static_cast<float>(elapsedInTransition / duration);
+                }
+            }
+        }
+
+        const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+            ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav;
+        ImGui::SetNextWindowPos(viewport->Pos, ImGuiCond_Always);
+        ImGui::SetNextWindowSize(viewport->Size, ImGuiCond_Always);
+        ImGui::SetNextWindowViewport(viewport->ID);
+        ImGui::SetNextWindowBgAlpha(0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        ImGui::Begin("##LiveSplashPreviewOverlay", nullptr, flags);
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const ImVec2 min = viewport->Pos;
+        const ImVec2 max(viewport->Pos.x + viewport->Size.x, viewport->Pos.y + viewport->Size.y);
+        const float alpha = s_livePreview.alpha;
+        const float scale = std::clamp(ImGui::GetFontSize() / 16.0f, 0.75f, 2.0f);
+        const int tintAlpha = static_cast<int>(alpha * 255.0f);
+        draw->AddRectFilled(min, max, IM_COL32(0, 0, 0, tintAlpha));
+
+        const bool digitalForge = std::filesystem::path(activeArtworkPath).filename() == "TFZ_Second.png";
+        const bool outgoingDigitalForge = std::filesystem::path(outgoingArtworkPath).filename() == "TFZ_Second.png";
+        switch (s_livePreview.preferences.presentationStyle)
+        {
+        case Splash::Preferences::ArtworkOnly:
+            DrawLivePreviewTransition(draw, min, viewport->Size, outgoingArtwork, artwork, alpha,
+                s_livePreview.preferences.transitionEffect, previewTransitionProgress);
+            if (!artwork || !artwork->texture)
+                draw->AddText(ImVec2(min.x + 24.0f * scale, min.y + 24.0f * scale),
+                    IM_COL32(255, 255, 255, tintAlpha), "Splash artwork unavailable");
+            break;
+        case Splash::Preferences::Minimal:
+        {
+            DrawLivePreviewTransition(draw, min, viewport->Size, outgoingArtwork, artwork, alpha,
+                s_livePreview.preferences.transitionEffect, previewTransitionProgress);
+            const float width = (std::min)(420.0f * scale, viewport->Size.x - 56.0f * scale);
+            const float left = min.x + (viewport->Size.x - width) * 0.5f;
+            const float bottom = max.y - 44.0f * scale;
+            if (s_livePreview.preferences.status)
+                draw->AddText(ImVec2(left, bottom - 25.0f * scale), IM_COL32(255, 255, 255, tintAlpha), "Preparing the editor preview...");
+            DrawLivePreviewBar(draw, ImVec2(left, bottom), width, 5.0f * scale, scale, alpha,
+                s_livePreview.progress, s_livePreview.elapsed, s_livePreview.preferences, digitalForge,
+                previewTransitionActive, outgoingDigitalForge, previewTransitionProgress);
+            break;
+        }
+        case Splash::Preferences::Cinematic:
+        {
+            DrawLivePreviewTransition(draw, min, viewport->Size, outgoingArtwork, artwork, alpha,
+                s_livePreview.preferences.transitionEffect, previewTransitionProgress);
+            draw->AddRectFilledMultiColor(ImVec2(min.x, max.y - viewport->Size.y * 0.32f), max,
+                IM_COL32(8, 10, 18, 0), IM_COL32(8, 10, 18, 0),
+                IM_COL32(8, 10, 18, static_cast<int>(185.0f * alpha)), IM_COL32(8, 10, 18, static_cast<int>(185.0f * alpha)));
+            const float width = (std::min)(520.0f * scale, viewport->Size.x - 80.0f * scale);
+            const ImVec2 barMin(min.x + (viewport->Size.x - width) * 0.5f, max.y - 72.0f * scale);
+            DrawLivePreviewBar(draw, barMin, width, 7.0f * scale, scale, alpha,
+                s_livePreview.progress, s_livePreview.elapsed, s_livePreview.preferences, digitalForge,
+                previewTransitionActive, outgoingDigitalForge, previewTransitionProgress);
+            if (s_livePreview.preferences.progress)
+                draw->AddText(ImVec2(barMin.x + width + 10.0f * scale, barMin.y - 2.0f * scale),
+                    IM_COL32(255, 255, 255, tintAlpha), std::format("{}%", static_cast<int>(s_livePreview.progress * 100.0f)).c_str());
+            if (s_livePreview.preferences.status)
+                draw->AddText(ImVec2(barMin.x, barMin.y + 18.0f * scale), IM_COL32(255, 255, 255, tintAlpha), "Preparing the editor preview...");
+            break;
+        }
+        case Splash::Preferences::Classic:
+        default:
+        {
+            DrawLivePreviewTransition(draw, min, viewport->Size, outgoingArtwork, artwork, alpha,
+                s_livePreview.preferences.transitionEffect, previewTransitionProgress);
+            draw->AddRectFilled(min, max, IM_COL32(8, 10, 14, static_cast<int>(150.0f * alpha)));
+            const float panelWidth = (std::min)(560.0f * scale, viewport->Size.x - 44.0f * scale);
+            const float panelHeight = (std::min)(360.0f * scale, viewport->Size.y - 48.0f * scale);
+            const ImVec2 panelMin(min.x + (viewport->Size.x - panelWidth) * 0.5f,
+                min.y + (viewport->Size.y - panelHeight) * 0.5f);
+            const ImVec2 panelMax(panelMin.x + panelWidth, panelMin.y + panelHeight);
+            draw->AddRectFilled(panelMin, panelMax, IM_COL32(13, 17, 24, static_cast<int>(220.0f * alpha)), 8.0f * scale);
+            draw->AddRect(panelMin, panelMax, IM_COL32(255, 255, 255, static_cast<int>(48.0f * alpha)), 8.0f * scale);
+            draw->AddText(ImVec2(panelMin.x + 26.0f * scale, panelMin.y + 22.0f * scale),
+                IM_COL32(255, 255, 255, tintAlpha), "Booting TheFletchZone Engine");
+            if (artwork && artwork->texture)
+            {
+                const float artHeight = panelHeight * 0.48f;
+                const float aspect = static_cast<float>(artwork->width) / static_cast<float>(artwork->height);
+                const float artWidth = (std::min)(panelWidth - 52.0f * scale, artHeight * aspect);
+                const ImVec2 artMin(panelMin.x + (panelWidth - artWidth) * 0.5f,
+                    panelMin.y + 60.0f * scale);
+                DrawLivePreviewTransition(draw, artMin, ImVec2(artWidth, artHeight), outgoingArtwork, artwork, alpha,
+                    s_livePreview.preferences.transitionEffect, previewTransitionProgress);
+            }
+            else
+                draw->AddText(ImVec2(panelMin.x + 26.0f * scale, panelMin.y + 100.0f * scale),
+                    IM_COL32(255, 255, 255, tintAlpha), "Splash artwork unavailable");
+            if (s_livePreview.preferences.status)
+                draw->AddText(ImVec2(panelMin.x + 26.0f * scale, panelMax.y - 64.0f * scale),
+                    IM_COL32(220, 224, 232, tintAlpha), "Preparing the editor preview...");
+            DrawLivePreviewBar(draw, ImVec2(panelMin.x + 26.0f * scale, panelMax.y - 34.0f * scale),
+                panelWidth - 52.0f * scale, 8.0f * scale, scale, alpha,
+                s_livePreview.progress, s_livePreview.elapsed, s_livePreview.preferences, digitalForge,
+                previewTransitionActive, outgoingDigitalForge, previewTransitionProgress);
+            if (s_livePreview.preferences.progress)
+                draw->AddText(ImVec2(panelMax.x - 52.0f * scale, panelMax.y - 58.0f * scale),
+                    IM_COL32(255, 255, 255, tintAlpha), std::format("{}%", static_cast<int>(s_livePreview.progress * 100.0f)).c_str());
+            break;
+        }
+        }
+
+        const char* artworkLabel = !s_livePreview.preferences.customImageFilename.empty() &&
+            activeArtworkPath == CustomArtworkPath(s_livePreview.preferences.customImageFilename).string() ? "Custom" :
+            (digitalForge ? "Digital Forge" : "Black Flame");
+        draw->AddText(ImVec2(min.x + 16.0f * scale, min.y + 12.0f * scale),
+            IM_COL32(255, 255, 255, static_cast<int>(175.0f * alpha)), artworkLabel);
+        const char* closeHint = "Press Escape to close preview";
+        const ImVec2 hintSize = ImGui::CalcTextSize(closeHint);
+        draw->AddText(ImVec2(max.x - hintSize.x - 16.0f * scale, max.y - hintSize.y - 12.0f * scale),
+            IM_COL32(255, 255, 255, static_cast<int>(175.0f * alpha)), closeHint);
+        ImGui::End();
+        ImGui::PopStyleVar(2);
+    }
+
+    // Reports whether a live replay is active so editor input stays reserved until dismissal.
+    bool IsPreviewActive()
+    {
+        return s_livePreview.active;
     }
 
     static void DrawRecommendedSplashLayout(ImGuiViewport* vp, float alpha)
@@ -1337,8 +1802,35 @@ namespace SplashScreen
             const float aspect = (image.height > 0) ? ((float)image.width / (float)image.height) : 1.0f;
             const float logoW = (std::min)(panelW - 80.0f, logoH * aspect);
             ImGui::SetCursorPosX((panelW - logoW) * 0.5f);
-            ImGui::Image(image.texture, ImVec2(logoW, logoH), ImVec2(0, 0), ImVec2(1, 1),
-                ImVec4(1, 1, 1, std::clamp(alpha, 0.0f, 1.0f)));
+                const ImVec2 artMin = ImGui::GetCursorScreenPos();
+                const ImVec2 artMax(artMin.x + logoW, artMin.y + logoH);
+                ImDrawList* draw = ImGui::GetWindowDrawList();
+                const float transition = SplashTransitionProgress();
+                if (s_transitionActive && s_transitionFromImage < s_images.size() &&
+                    s_images[s_transitionFromImage].uploaded)
+                {
+                    const bool throughBlack = s_bootPreferences.transitionEffect == Splash::Preferences::FadeThroughBlack;
+                    const float outgoingAlpha = alpha * (throughBlack ? 1.0f - (std::min)(transition * 2.0f, 1.0f) : 1.0f);
+                    const float incomingAlpha = alpha * (throughBlack ? (std::max)(transition * 2.0f - 1.0f, 0.0f) : transition);
+                    const auto drawArt = [&](const SplashImageRecord& art, float imageAlpha)
+                    {
+                        if (imageAlpha > 0.0f)
+                            draw->AddImage(art.texture, artMin, artMax, ImVec2(0, 0), ImVec2(1, 1),
+                                IM_COL32(255, 255, 255, static_cast<int>(imageAlpha * 255.0f)));
+                    };
+                    drawArt(s_images[s_transitionFromImage], outgoingAlpha);
+                    if (throughBlack)
+                    {
+                        const float black = 1.0f - std::abs(transition * 2.0f - 1.0f);
+                        draw->AddRectFilled(artMin, artMax,
+                            IM_COL32(0, 0, 0, static_cast<int>(black * alpha * 255.0f)));
+                    }
+                    drawArt(image, incomingAlpha);
+                }
+                else
+                    draw->AddImage(image.texture, artMin, artMax, ImVec2(0, 0), ImVec2(1, 1),
+                        IM_COL32(255, 255, 255, static_cast<int>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f)));
+                ImGui::Dummy(ImVec2(logoW, logoH));
         }
         else
         {
@@ -1522,6 +2014,8 @@ namespace SplashScreen
         }
         s_sequence.SelectNextAvailable();
         SyncCurrentImage();
+        s_transitionActive = false;
+        s_activeTransitionDuration = 0.0f;
         if (s_sequence.AvailableCount() == 0)
             s_state = SplashState::ProceduralFallback;
         else
@@ -1598,17 +2092,15 @@ namespace SplashScreen
         }
 
         s_elapsedSinceShow += (std::max)(static_cast<double>(dt), 0.0);
-        if (!s_sequence.IsFrozen() &&
+        if (!s_sequence.IsFrozen())
             s_sequence.SelectByElapsedTime(
                 s_bootPreferences.mode == Splash::Preferences::Sequential ? s_elapsedSinceShow : 0.0,
-                (std::max)(0.001, static_cast<double>(s_minShowTime))))
-        {
-            SyncCurrentImage();
-        }
+                (std::max)(0.001, static_cast<double>(s_minShowTime)));
 
         EnsureGPUTexture();
+        UpdateDisplayedSplashSelection();
         if (s_state != SplashState::ProceduralFallback && s_state != SplashState::FadingOut &&
-            s_state != SplashState::Completed && SyncCurrentImage())
+            s_state != SplashState::Completed && s_currentImage < s_images.size())
             s_state = s_images[s_currentImage].uploaded ? SplashState::ImageReady : SplashState::GPUUploadPending;
 
         switch (s_state)

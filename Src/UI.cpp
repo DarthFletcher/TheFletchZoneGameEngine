@@ -2024,6 +2024,8 @@ namespace UI {
             }
             ImGui::End();
         }
+
+        SplashScreen::DrawPreviewOverlay();
     }
 
 	// 🗄️ ImGui .ini layout persistence

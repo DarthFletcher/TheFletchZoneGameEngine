@@ -14,11 +14,14 @@ namespace Splash
         enum PresentationStyle { Classic, Minimal, Cinematic, ArtworkOnly };
         enum SelectedSplash { BlackFlameSplash, DigitalForgeSplash, CustomSplash };
         enum LoadingBarTheme { Automatic, BlackFlameBar, DigitalForgeBar };
+        enum TransitionEffect { NoTransition, Crossfade, FadeThroughBlack };
         bool enabled = true;
         int mode = Sequential;
         int presentationStyle = Cinematic;
         int selectedSplash = BlackFlameSplash;
         int loadingBarTheme = Automatic;
+        int transitionEffect = NoTransition;
+        float transitionDuration = 0.75f;
         std::string customImageFilename;
         int customImageWidth = 0;
         int customImageHeight = 0;
@@ -42,6 +45,8 @@ namespace Splash
                 presentationStyle >= Classic && presentationStyle <= ArtworkOnly &&
                 selectedSplash >= BlackFlameSplash && selectedSplash <= CustomSplash &&
                 loadingBarTheme >= Automatic && loadingBarTheme <= DigitalForgeBar &&
+                transitionEffect >= NoTransition && transitionEffect <= FadeThroughBlack &&
+                std::isfinite(transitionDuration) && transitionDuration >= 0.10f && transitionDuration <= 3.00f &&
                 (selectedSplash != CustomSplash || (mode == Single && !customImageFilename.empty())) &&
                 (customImageFilename.empty()
                     ? customImageWidth == 0 && customImageHeight == 0
@@ -62,25 +67,26 @@ namespace Splash
             Preferences p;
             std::string version, extra;
             if (!(input >> version) || (version != "TFZ-Splash-1" && version != "TFZ-Splash-2" &&
-                version != "TFZ-Splash-3" && version != "TFZ-Splash-4"))
+                version != "TFZ-Splash-3" && version != "TFZ-Splash-4" && version != "TFZ-Splash-5"))
                 return {};
 
             if (!(input >> p.enabled >> p.mode))
                 return {};
-            if (version == "TFZ-Splash-2" || version == "TFZ-Splash-3" || version == "TFZ-Splash-4")
+            if (version == "TFZ-Splash-2" || version == "TFZ-Splash-3" || version == "TFZ-Splash-4" || version == "TFZ-Splash-5")
             {
                 if (!(input >> p.presentationStyle))
                     return {};
             }
             else
                 p.presentationStyle = Classic;
-            if ((version == "TFZ-Splash-3" || version == "TFZ-Splash-4") &&
+            if ((version == "TFZ-Splash-3" || version == "TFZ-Splash-4" || version == "TFZ-Splash-5") &&
                 !(input >> p.selectedSplash >> p.loadingBarTheme))
                 return {};
-            if (version == "TFZ-Splash-4" && !(input >> std::quoted(p.customImageFilename) >>
+            if ((version == "TFZ-Splash-4" || version == "TFZ-Splash-5") && !(input >> std::quoted(p.customImageFilename) >>
                 p.customImageWidth >> p.customImageHeight))
                 return {};
             if (!(input >> p.minimum >> p.fade >> p.progress >> p.status) ||
+                (version == "TFZ-Splash-5" && !(input >> p.transitionEffect >> p.transitionDuration)) ||
                 !p.Valid() || (input >> extra))
                 return {};
             return p;
@@ -90,10 +96,11 @@ namespace Splash
         void Write(std::ostream& out) const
         {
             out.precision(9);
-            out << "TFZ-Splash-4 " << enabled << ' ' << mode << ' ' << presentationStyle << ' '
+            out << "TFZ-Splash-5 " << enabled << ' ' << mode << ' ' << presentationStyle << ' '
                 << selectedSplash << ' ' << loadingBarTheme << ' ' << std::quoted(customImageFilename) << ' '
                 << customImageWidth << ' ' << customImageHeight << ' ' << minimum << ' '
-                << fade << ' ' << progress << ' ' << status << '\n';
+                << fade << ' ' << progress << ' ' << status << ' ' << transitionEffect << ' '
+                << transitionDuration << '\n';
         }
     };
 }
