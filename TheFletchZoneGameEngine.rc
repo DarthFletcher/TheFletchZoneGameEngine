@@ -1,5 +1,6 @@
 ﻿// Microsoft Visual C++ generated resource script.
-//
+#pragma code_page(65001)
+
 #include "resource.h"
 
 #define APSTUDIO_READONLY_SYMBOLS
@@ -11,6 +12,23 @@
 #include "windows.h"
 #undef APSTUDIO_HIDDEN_SYMBOLS
 
+// The resource compiler consumes the same plain-macro metadata as EngineVersion.h.
+#include "Include/EngineVersionMetadata.h"
+
+#if defined(TFZ_RESOURCE_DEBUG) || defined(_DEBUG)
+#define TFZ_RESOURCE_DEBUG_FLAG VS_FF_DEBUG
+#else
+#define TFZ_RESOURCE_DEBUG_FLAG 0
+#endif
+
+#if TFZ_VERSION_STAGE_IS_PRERELEASE
+#define TFZ_RESOURCE_STAGE_FLAG VS_FF_PRERELEASE
+#else
+#define TFZ_RESOURCE_STAGE_FLAG 0
+#endif
+
+#define TFZ_RESOURCE_FILE_FLAGS (TFZ_RESOURCE_DEBUG_FLAG | TFZ_RESOURCE_STAGE_FLAG)
+
 /////////////////////////////////////////////////////////////////////////////
 #undef APSTUDIO_READONLY_SYMBOLS
 
@@ -19,6 +37,38 @@
 
 #if !defined(AFX_RESOURCE_DLL) || defined(AFX_TARG_ENU)
 LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+
+/////////////////////////////////////////////////////////////////////////////
+// Executable version information is sourced from EngineVersionMetadata.h.
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION TFZ_VERSION_MAJOR,TFZ_VERSION_MINOR,TFZ_VERSION_PATCH,TFZ_VERSION_BUILD
+ PRODUCTVERSION TFZ_VERSION_MAJOR,TFZ_VERSION_MINOR,TFZ_VERSION_PATCH,TFZ_VERSION_BUILD
+ FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
+ FILEFLAGS TFZ_RESOURCE_FILE_FLAGS
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE VFT2_UNKNOWN
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "CompanyName", TFZ_COMPANY_NAME
+            VALUE "FileDescription", TFZ_FILE_DESCRIPTION
+            VALUE "FileVersion", TFZ_FILE_VERSION_STRING
+            VALUE "InternalName", TFZ_INTERNAL_NAME
+            VALUE "LegalCopyright", TFZ_LEGAL_COPYRIGHT
+            VALUE "OriginalFilename", TFZ_ORIGINAL_FILENAME
+            VALUE "ProductName", TFZ_PRODUCT_NAME
+            VALUE "ProductVersion", TFZ_PRODUCT_VERSION_STRING
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
 
 /////////////////////////////////////////////////////////////////////////////
 //

@@ -179,6 +179,7 @@ DirectXTex.lib;%(AdditionalDependencies)</AdditionalDependencies>
     <ClInclude Include="include\CrashDiagnostics.h" />
     <ClInclude Include="Include\DescriptorAllocator.h" />
     <ClInclude Include="Include\EngineVersion.h" />
+    <ClInclude Include="Include\EngineVersionMetadata.h" />
     <ClInclude Include="Include\FontAtlas.h" />
     <ClInclude Include="Include\DX12Common.h" />
     <ClInclude Include="Include\EditorCommands.h" />

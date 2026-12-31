@@ -1,19 +1,21 @@
 #pragma once
 #pragma once
 
+#include "EngineVersionMetadata.h"
+
 #include <format>
 #include <string>
 #include <string_view>
 
 namespace EngineVersion
 {
-    inline constexpr std::string_view ProductName = "TFZ Engine";
-    inline constexpr std::string_view FullName = "TheFletchZone Game Engine";
-    inline constexpr std::string_view Developer = "TheFletchZone";
-    inline constexpr int Major = 0;
-    inline constexpr int Minor = 3;
-    inline constexpr int Patch = 0;
-    inline constexpr std::string_view DevelopmentStage = "Alpha";
+    inline constexpr std::string_view ProductName = TFZ_FILE_DESCRIPTION;
+    inline constexpr std::string_view FullName = TFZ_PRODUCT_NAME;
+    inline constexpr std::string_view Developer = TFZ_COMPANY_NAME;
+    inline constexpr int Major = TFZ_VERSION_MAJOR;
+    inline constexpr int Minor = TFZ_VERSION_MINOR;
+    inline constexpr int Patch = TFZ_VERSION_PATCH;
+    inline constexpr std::string_view DevelopmentStage = TFZ_VERSION_STAGE_NAME;
 
     // Formats the centralized numeric version components for UI and log output.
     inline std::string GetVersionString()
