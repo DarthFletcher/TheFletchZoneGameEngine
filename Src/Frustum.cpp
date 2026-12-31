@@ -26,9 +26,9 @@ static Plane NormalizePlane(const XMVECTOR& p)
 
 Frustum BuildFrustumFromViewProj(const XMFLOAT4X4& viewProj)
 {
-    const XMMATRIX M = XMLoadFloat4x4(&viewProj);
+    const XMMATRIX M = XMMatrixTranspose(XMLoadFloat4x4(&viewProj));
 
-    // Treat `M` as row-major for extraction purposes.
+    // Transpose the row-vector view-projection matrix so its columns are rows for plane extraction.
     const XMVECTOR r1 = M.r[0];
     const XMVECTOR r2 = M.r[1];
     const XMVECTOR r3 = M.r[2];
