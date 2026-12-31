@@ -11,6 +11,7 @@
 #include <SplashScreen.h> // Splash screen header
 #include <BootDiagnostics.h> // Boot diagnostics header
 #include <BootProgress.h> // Boot progress tracking
+#include <EngineVersion.h>
 #include "UI.h"
 #include "TextureManager.h"
 #include "MaterialManager.h"
@@ -235,7 +236,11 @@ static void LogStartupBanner() {
     // 📜 Print the boot banner
     Logger::Log(LogLevel::Info, " ");
     Logger::Log(LogLevel::Info, "============================================");
-    Logger::Log(LogLevel::Info, "🚀  Booting TheFletchZone Engine...");
+    Logger::Log(LogLevel::Info, std::format("🚀  Engine: {} ({})", EngineVersion::ProductName, EngineVersion::FullName));
+    Logger::Log(LogLevel::Info, std::format("📦  Version: {}", EngineVersion::GetVersionString()));
+    Logger::Log(LogLevel::Info, std::format("🧪  Development Stage: {}", EngineVersion::DevelopmentStage));
+    Logger::Log(LogLevel::Info, std::format("⚙️  Build Configuration: {}", EngineVersion::GetBuildConfiguration()));
+    Logger::Log(LogLevel::Info, std::format("🖥️  Architecture: {}", EngineVersion::GetArchitecture()));
     Logger::Log(LogLevel::Info, std::format("🧠  DPI Awareness: Context={}, Process={}",
         DpiAwarenessToString(awareness),
         DpiAwarenessToString((DPI_AWARENESS)procAwareness)
@@ -247,7 +252,7 @@ static void LogStartupBanner() {
     Logger::Log(LogLevel::Info, std::format("🎮  GPU: {}", gpuName));
     Logger::Log(LogLevel::Info, std::format("🖥️  Resolution: {} x {}", screenWidth, screenHeight));
     Logger::Log(LogLevel::Info, std::format("📦  ImGui Version: {}", IMGUI_VERSION));
-    Logger::Log(LogLevel::Info, std::format("📅  Build Date: {} | {}", __DATE__, __TIME__));
+    Logger::Log(LogLevel::Info, std::format("📅  Compilation Date/Time: {} {}", EngineVersion::GetCompilationDate(), EngineVersion::GetCompilationTime()));
     Logger::Log(LogLevel::Info, "============================================");
     Logger::Log(LogLevel::Info, " ");
 }

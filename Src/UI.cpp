@@ -13,6 +13,8 @@
 #include "EditorState.h"
 #include "EditorIcons.h"
 #include "ImGuiUtils.h"
+#include "EngineVersion.h"
+#include "UI.h"
 #include "imgui_internal.h"
 #include <filesystem>
 
@@ -20,6 +22,7 @@
 #include <format>
 #include <fstream>
 #include <sstream>
+#include <cstring>
 
 ImFont* g_UIFont = nullptr;
 ImFont* g_UIFontBold = nullptr;
@@ -104,6 +107,8 @@ namespace UI {
     static bool g_RecentProjectsLoaded = false;
     static bool g_ShowProjectBrowser = true;
     static bool g_RequestOpenProjectBrowserPopup = true;
+    static constexpr const char* kAboutPopupId = "About TFZ Engine###TFZAbout";
+    static bool g_RequestOpenAboutPopup = false;
 
     struct ProjectTemplateDefinition
     {
@@ -354,6 +359,7 @@ namespace UI {
             outPrimitive = ScenePrimitive::Cube;
             return true;
         }
+
         if (normalized == "sphere")
         {
             outPrimitive = ScenePrimitive::Sphere;
@@ -1978,6 +1984,132 @@ namespace UI {
         }
     }
 
+    // Collects version, build, renderer, and active-adapter details for the About panel and clipboard.
+    static std::string GetSystemInformation()
+    {
+        std::string adapterName = "Unavailable";
+        if (GPUSelection::selectedGPU)
+        {
+            DXGI_ADAPTER_DESC1 description{};
+            if (SUCCEEDED(GPUSelection::selectedGPU->GetDesc1(&description)))
+                adapterName = Utils::WideStringToString(description.Description);
+        }
+        else
+        {
+            Microsoft::WRL::ComPtr<IDXGIFactory6> factory;
+            Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+            if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))) &&
+                SUCCEEDED(factory->EnumAdapters1(0, &adapter)))
+            {
+                DXGI_ADAPTER_DESC1 description{};
+                if (SUCCEEDED(adapter->GetDesc1(&description)))
+                    adapterName = Utils::WideStringToString(description.Description);
+            }
+        }
+
+        return std::format(
+            "Build configuration: {}\nArchitecture: {}\nCompilation date: {}\nCompilation time: {}\nRenderer: DirectX 12\nActive GPU adapter: {}",
+            EngineVersion::GetBuildConfiguration(),
+            EngineVersion::GetArchitecture(),
+            EngineVersion::GetCompilationDate(),
+            EngineVersion::GetCompilationTime(),
+            adapterName);
+    }
+
+    // Copies the current system-information summary to the Windows clipboard.
+    static bool CopySystemInformationToClipboard()
+    {
+        const std::string systemInformation = GetSystemInformation();
+        const std::string informationText = std::format(
+            "{}\nFull name: {}\nVersion: {} ({})\nDeveloper: {}\n{}",
+            EngineVersion::ProductName,
+            EngineVersion::FullName,
+            EngineVersion::GetVersionString(),
+            EngineVersion::DevelopmentStage,
+            EngineVersion::Developer,
+            systemInformation);
+        const std::wstring information = Utils::Utf8ToWide(informationText.c_str());
+        if (!OpenClipboard(Graphics::GetInstance().GetHWND()))
+            return false;
+
+        HGLOBAL clipboardData = GlobalAlloc(GMEM_MOVEABLE, (information.size() + 1) * sizeof(wchar_t));
+        if (!clipboardData)
+        {
+            CloseClipboard();
+            return false;
+        }
+
+        void* clipboardMemory = GlobalLock(clipboardData);
+        if (!clipboardMemory)
+        {
+            GlobalFree(clipboardData);
+            CloseClipboard();
+            return false;
+        }
+
+        std::memcpy(clipboardMemory, information.c_str(), (information.size() + 1) * sizeof(wchar_t));
+        GlobalUnlock(clipboardData);
+        EmptyClipboard();
+        if (!SetClipboardData(CF_UNICODETEXT, clipboardData))
+        {
+            GlobalFree(clipboardData);
+            CloseClipboard();
+            return false;
+        }
+
+        CloseClipboard();
+        return true;
+    }
+
+    // Opens and renders the existing About modal in the dockspace root window's ID scope.
+    static void DrawAboutPopup()
+    {
+        if (g_RequestOpenAboutPopup)
+        {
+            ImGui::OpenPopup(kAboutPopupId);
+            g_RequestOpenAboutPopup = false;
+        }
+
+        if (ImGui::BeginPopupModal(kAboutPopupId, nullptr, ImGuiWindowFlags_AlwaysAutoResize))
+        {
+            if (g_UIFontBold) ImGui::PushFont(g_UIFontBold);
+            ImGui::TextUnformatted("TFZ Engine");
+            if (g_UIFontBold) ImGui::PopFont();
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Engine information");
+            ImGui::Separator();
+            ImGui::TextWrapped("%s", EngineVersion::FullName.data());
+            ImGui::Text("Version: %s (%s)", EngineVersion::GetVersionString().c_str(), EngineVersion::DevelopmentStage.data());
+            ImGui::Text("Developer: %s", EngineVersion::Developer.data());
+            ImGui::Spacing();
+            ImGui::TextUnformatted("System information");
+            ImGui::Separator();
+            const std::string systemInformation = GetSystemInformation();
+            ImGui::TextWrapped("%s", systemInformation.c_str());
+            ImGui::Spacing();
+            ImGui::TextUnformatted("Third-party acknowledgments");
+            ImGui::Separator();
+            ImGui::BulletText("Dear ImGui - user interface");
+            ImGui::BulletText("DirectX 12 / DXGI - rendering and graphics infrastructure");
+            ImGui::BulletText("DirectXMath - math library");
+            ImGui::Spacing();
+
+            static bool copiedInformation = false;
+            if (ImGui::Button("Copy System Information"))
+                copiedInformation = CopySystemInformationToClipboard();
+            if (copiedInformation)
+            {
+                ImGui::SameLine();
+                ImGui::TextDisabled("Copied");
+            }
+            ImGui::SameLine();
+
+            if (ImGui::Button("Close"))
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+    }
+
     void DrawEditorShell()
     {
         // Submits the editor's frame in a fixed order: dock host, panels, overlays, deferred layout,
@@ -3007,6 +3139,8 @@ namespace UI {
             ImGui::EndMenuBar();
         }
 
+        DrawAboutPopup();
+
         if (g_dockspaceID == 0)
             g_dockspaceID = ImGui::GetID("TFZ_DockSpace");
 
@@ -3126,7 +3260,6 @@ namespace UI {
          // the existing scene, project, GPU-selection, and panel workflows.
          static bool vsyncEnabled = true;
          static int selectedGPUIndex = 0;
-         static bool openAbout = false;
          static bool showCustomSizePopup = false;
 
         LoadRecentProjects();
@@ -3654,34 +3787,15 @@ namespace UI {
                ImGui::MenuItem("ImGui Demo", nullptr, &g_showImGuiDemo);
                ImGui::MenuItem("ImGui Metrics/Debugger", nullptr, &g_showImGuiMetrics);
                ImGui::Separator();
-               if (ImGui::MenuItem("About")) {
-                   openAbout = true;
+                if (ImGui::MenuItem("About TFZ Engine")) {
+                    g_RequestOpenAboutPopup = true;
                }
                ImGui::EndMenu();
-           }
-
-           // ✅ Defer popup open outside the menu
-           if (openAbout) {
-               ImGui::OpenPopup("AboutPopup");
-               openAbout = false;
            }
 
            if (showCustomSizePopup) {
                ImGui::OpenPopup("Custom Size");
                showCustomSizePopup = false;
-           }
-
-           // 📦 About Modal
-           if (ImGui::BeginPopupModal("AboutPopup", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-               ImGui::Text("TheFletchZone Game Engine");
-               ImGui::Text("Version 1.0");
-               ImGui::Spacing();
-               ImGui::Text("Built with love and DirectX 12!");
-
-               if (ImGui::Button("Close")) {
-                   ImGui::CloseCurrentPopup();
-               }
-               ImGui::EndPopup();
            }
 
            // Custom Size Modal
