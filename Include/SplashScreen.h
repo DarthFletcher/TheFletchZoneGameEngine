@@ -11,6 +11,8 @@ namespace SplashScreen
     void SetStatusText(const char* text);
     // Draw the Options submenu for next-launch settings.
     void DrawStartupMenu();
+    // Releases cached artwork previews after the graphics queue has been synchronized.
+    void ReleasePreviewResources();
     void Render();
     void Shutdown();
     void ShowForSeconds(float seconds);

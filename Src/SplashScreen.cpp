@@ -18,6 +18,7 @@
 #include <locale>
 #include <random>
 #include <cctype>
+#include <unordered_map>
 
 // --------------------------------------------------------------
 // Internal CPU-side storage
@@ -99,18 +100,28 @@ namespace SplashScreen
             if (importedFilename.empty() || importedFilename.size() > 255 ||
                 importedFilename.find_first_of("/\\:") != std::string::npos)
                 return false;
-            const auto destination = directory / std::filesystem::path(importedFilename);
+            std::string storedFilename = importedFilename;
+            auto destination = directory / std::filesystem::path(storedFilename);
+            for (unsigned int suffix = 2; std::filesystem::exists(destination); ++suffix)
+            {
+                const std::string extension = source.extension().string();
+                const std::string suffixText = " (" + std::to_string(suffix) + ")";
+                const std::string stem = source.stem().string();
+                const std::size_t maxStemLength = 255 - extension.size() - suffixText.size();
+                storedFilename = stem.substr(0, maxStemLength) + suffixText + extension;
+                destination = directory / std::filesystem::path(storedFilename);
+            }
             auto temporary = destination;
             temporary += L"." + std::to_wstring(GetCurrentProcessId()) + L".tmp";
             std::error_code ec;
-            std::filesystem::copy_file(source, temporary, std::filesystem::copy_options::overwrite_existing, ec);
+            std::filesystem::copy_file(source, temporary, std::filesystem::copy_options::none, ec);
             if (ec || !MoveFileExW(temporary.c_str(), destination.c_str(),
                 MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
             {
                 DeleteFileW(temporary.c_str());
                 return false;
             }
-            filename = importedFilename;
+            filename = storedFilename;
             return true;
         }
         catch (...) { return false; }
@@ -181,6 +192,116 @@ namespace SplashScreen
         }
         catch (...) {}
         return false;
+    }
+
+    struct SplashPreviewRecord
+    {
+        ImTextureID texture = 0;
+        int width = 0;
+        int height = 0;
+        bool unavailable = false;
+    };
+
+    static std::unordered_map<std::string, SplashPreviewRecord> s_splashPreviews;
+    static ID3D12Device* s_splashPreviewDevice = nullptr;
+    static ID3D12DescriptorHeap* s_splashPreviewHeap = nullptr;
+
+    // Releases cached preview resources after the graphics queue has been fenced during renderer shutdown.
+    void ReleasePreviewResources()
+    {
+        for (const auto& [key, preview] : s_splashPreviews)
+        {
+            (void)key;
+            if (preview.texture)
+                ImGuiUtils::ReleaseTexture(preview.texture);
+        }
+        s_splashPreviews.clear();
+        s_splashPreviewDevice = nullptr;
+        s_splashPreviewHeap = nullptr;
+    }
+
+    // Draws a cached artwork preview, decoding and uploading only when a new source is selected.
+    static void DrawSplashPreview(const Splash::Preferences& preferences)
+    {
+        auto& graphics = Graphics::GetInstance();
+        ID3D12Device* device = graphics.GetDevice();
+        ID3D12DescriptorHeap* heap = graphics.GetImGuiSrvHeap();
+        if (s_splashPreviewDevice != device || s_splashPreviewHeap != heap)
+        {
+            ReleasePreviewResources();
+            s_splashPreviewDevice = device;
+            s_splashPreviewHeap = heap;
+        }
+
+        const char* filename = "";
+        std::string path;
+        switch (preferences.selectedSplash)
+        {
+        case Splash::Preferences::DigitalForgeSplash:
+            filename = "TFZ_Second.png";
+            path = "Assets/Splash/TFZ_Second.png";
+            break;
+        case Splash::Preferences::CustomSplash:
+            filename = preferences.customImageFilename.empty() ? "Custom artwork" : preferences.customImageFilename.c_str();
+            path = CustomArtworkPath(preferences.customImageFilename).string();
+            break;
+        case Splash::Preferences::BlackFlameSplash:
+        default:
+            filename = "TheFletchZone_Splash.png";
+            path = "Assets/Splash/TheFletchZone_Splash.png";
+            break;
+        }
+
+        ImGui::Separator();
+        ImGui::TextDisabled("Artwork preview");
+        SplashPreviewRecord* preview = nullptr;
+        if (device && heap && !path.empty())
+        {
+            auto [entry, inserted] = s_splashPreviews.try_emplace(path);
+            preview = &entry->second;
+            if (inserted)
+            {
+                int width = 0;
+                int height = 0;
+                int channels = 0;
+                unsigned char* pixels = ImGuiUtils::LoadImageCPU(path.c_str(), width, height, channels);
+                if (pixels)
+                {
+                    preview->texture = ImGuiUtils::CreateTextureFromMemory(pixels, width, height, channels);
+                    ImGuiUtils::FreeCPUImage(pixels);
+                    preview->width = width;
+                    preview->height = height;
+                }
+                preview->unavailable = !preview->texture;
+            }
+        }
+
+        const UINT dpi = graphics.GetHWND() ? GetDpiForWindow(graphics.GetHWND()) : 96;
+        const float dpiScale = dpi ? static_cast<float>(dpi) / 96.0f : 1.0f;
+        const ImVec2 available = ImGui::GetContentRegionAvail();
+        const float maxWidth = (std::min)(320.0f * dpiScale, available.x);
+        const float maxHeight = 180.0f * dpiScale;
+        if (preview && preview->texture && preview->width > 0 && preview->height > 0 && maxWidth > 0.0f)
+        {
+            const float scale = (std::min)(maxWidth / static_cast<float>(preview->width),
+                maxHeight / static_cast<float>(preview->height));
+            const ImVec2 size(static_cast<float>(preview->width) * scale,
+                static_cast<float>(preview->height) * scale);
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (std::max)(0.0f, (available.x - size.x) * 0.5f));
+            ImGui::Image(preview->texture, size);
+            ImGui::TextDisabled("%s — %d x %d", filename, preview->width, preview->height);
+        }
+        else
+        {
+            const char* placeholder = device && heap ?
+                (preview && preview->unavailable ? "Preview unavailable for this image" : "Preview unavailable") :
+                "Preview unavailable while graphics is initializing";
+            ImGui::TextDisabled("%s", placeholder);
+            if (preview && preview->width > 0 && preview->height > 0)
+                ImGui::TextDisabled("%s — %d x %d", filename, preview->width, preview->height);
+            else
+                ImGui::TextDisabled("%s", filename);
+        }
     }
 
     static bool DrawSplashTimingControl(const char* label, float& value, float minValue, float maxValue, float step)
@@ -267,10 +388,8 @@ namespace SplashScreen
                     draft.selectedSplash = Splash::Preferences::BlackFlameSplash;
                 changed = true;
             }
-            if (!draft.customImageFilename.empty())
-                ImGui::TextDisabled("%s — %d x %d", draft.customImageFilename.c_str(),
-                    draft.customImageWidth, draft.customImageHeight);
             ImGui::EndDisabled();
+            DrawSplashPreview(draft);
             const char* loadingBarThemes[] = { "Automatic", "Black Flame", "Digital Forge" };
             changed |= ImGui::Combo("Loading Bar Theme", &draft.loadingBarTheme, loadingBarThemes, 3);
             if (ImGui::BeginMenu("Presentation Style"))

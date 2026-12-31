@@ -1149,6 +1149,7 @@ void Graphics::Shutdown()
     }
 
     FlushGPU();
+    SplashScreen::ReleasePreviewResources();
 
     // TextRenderer owns atlas descriptors and per-frame upload buffers; release them only after
     // the queue has drained so no submitted Scene View draw can reference their resources.
