@@ -1156,6 +1156,9 @@ void Graphics::Shutdown()
     diagnosticText.Release();
     diagnosticTextEnabled = false;
     diagnosticTextInitializationRequested = false;
+    diagnosticTextInitializationAutomatic = false;
+    diagnosticTextInitializedAutomatically = false;
+    diagnosticTextInitializationFailed = false;
 
     blackFlameCardTexture = nullptr;
     TextureManager::GetInstance().Shutdown();
@@ -1246,6 +1249,30 @@ void Graphics::PrepareWorldLabels()
 
     if (!diagnosticText.SetWorldLabels(labels))
         Logger::Log(LogLevel::Error, diagnosticText.GetLastError(), "TextRenderer");
+}
+
+// Returns whether the current scene contains an active, enabled, visible label with drawable text.
+bool Graphics::HasRenderableWorldLabels() const
+{
+    for (const SceneInstance& instance : Scene::GetInstances())
+    {
+        const WorldLabel& label = instance.worldLabel;
+        if (label.enabled && label.visible && !label.text.empty() && label.worldScale > 0.0f &&
+            Scene::IsInstanceActiveInHierarchy(instance.instanceId))
+            return true;
+    }
+    return false;
+}
+
+// Queues Diagnostics initialization or recovery for the next safe frame boundary, even when requested during command recording.
+void Graphics::RequestDiagnosticTextInitialization()
+{
+    if (diagnosticText.IsInitializedFor(device.Get()) || diagnosticTextInitializationRequested)
+        return;
+
+    diagnosticTextInitializationFailed = false;
+    diagnosticTextInitializationAutomatic = false;
+    diagnosticTextInitializationRequested = true;
 }
 
 //=================================
@@ -2059,21 +2086,52 @@ void Graphics::BeginFrame(HWND hWnd)
 
     if (diagnosticText.IsInitialized() && !diagnosticText.IsInitializedFor(device.Get()))
     {
+        FlushGPU();
         diagnosticText.Release();
         diagnosticTextEnabled = false;
         diagnosticWorldTextEnabled = false;
+        diagnosticTextInitializationRequested = false;
+        diagnosticTextInitializationAutomatic = false;
+        diagnosticTextInitializedAutomatically = false;
+        diagnosticTextInitializationFailed = false;
+    }
+
+    if (!diagnosticText.IsInitializedFor(device.Get()) && !diagnosticTextInitializationRequested &&
+        !diagnosticTextInitializationFailed && HasRenderableWorldLabels())
+    {
+        diagnosticTextInitializationRequested = true;
+        diagnosticTextInitializationAutomatic = true;
     }
 
     if (diagnosticTextInitializationRequested)
     {
+        const bool automaticInitialization = diagnosticTextInitializationAutomatic;
         diagnosticTextInitializationRequested = false;
+        diagnosticTextInitializationAutomatic = false;
         const bool initialized = diagnosticText.Initialize(device.Get(), "Assets/Fonts/Roboto-Medium.ttf", 32.0f);
-        diagnosticTextEnabled = false;
-        diagnosticWorldTextEnabled = false;
-        if (initialized)
+        if (!automaticInitialization)
+        {
+            diagnosticTextEnabled = false;
+            diagnosticWorldTextEnabled = false;
+        }
+        if (initialized && !automaticInitialization)
             diagnosticText.SetWorldText("WORLD TEXT TEST", { 0.35f, 0.90f, 1.0f, 1.0f });
         if (!initialized)
-            Logger::Log(LogLevel::Error, diagnosticText.GetLastError(), "TextRenderer");
+        {
+            diagnosticTextInitializationFailed = true;
+            Logger::Log(LogLevel::Error,
+                std::format("{} text-renderer initialization failed: {}",
+                    automaticInitialization ? "Automatic world-label" : "Manual diagnostics",
+                    diagnosticText.GetLastError()), "TextRenderer");
+        }
+        else
+        {
+            diagnosticTextInitializationFailed = false;
+            diagnosticTextInitializedAutomatically = automaticInitialization;
+            Logger::Log(LogLevel::Info,
+                automaticInitialization ? "World-label text renderer initialized automatically." : "Diagnostic text renderer initialized manually.",
+                "TextRenderer");
+        }
     }
     if (diagnosticText.IsInitializedFor(device.Get()))
         PrepareWorldLabels();
@@ -2507,13 +2565,6 @@ namespace
 ID3D12Device* Graphics::GetDevice() const
 {
     return device.Get();
-}
-
-void Graphics::RequestDiagnosticTextInitialization()
-{
-    // The Diagnostics panel can run while the main command list is recording, so defer
-    // atlas/pipeline and upload-buffer creation until the next synchronized frame start.
-    diagnosticTextInitializationRequested = true;
 }
 
 //====================================

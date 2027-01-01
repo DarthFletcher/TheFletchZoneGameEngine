@@ -251,6 +251,18 @@ public:
     bool IsDiagnosticWorldTextEnabled() const { return diagnosticWorldTextEnabled; }
     // Reports whether the diagnostic text renderer has completed initialization.
     bool IsDiagnosticTextInitialized() const { return diagnosticText.IsInitialized(); }
+    // Reports whether text-renderer initialization is pending or has failed.
+    bool IsDiagnosticTextInitializationPending() const { return diagnosticTextInitializationRequested; }
+    bool HasDiagnosticTextInitializationFailed() const { return diagnosticTextInitializationFailed; }
+    // Returns a user-facing status that identifies automatic or manual initialization.
+    const char* GetDiagnosticTextInitializationStatus() const
+    {
+        if (diagnosticText.IsInitializedFor(device.Get()))
+            return diagnosticTextInitializedAutomatically ? "Initialized automatically" : "Initialized manually";
+        if (diagnosticTextInitializationRequested)
+            return diagnosticTextInitializationAutomatic ? "Automatic initialization pending" : "Manual initialization pending";
+        return diagnosticTextInitializationFailed ? "Initialization failed - manual retry available" : "Not initialized";
+    }
     // Returns the diagnostic text renderer's latest initialization error.
     const std::string& GetDiagnosticTextError() const { return diagnosticText.GetLastError(); }
     // Returns the diagnostic text font atlas for diagnostics-panel inspection.
@@ -623,6 +635,8 @@ private:
 
     void EnsureScenePipeline();
     void EnsureSceneGeometry();
+    // Detects labels eligible for world rendering so initialization can be queued before rendering.
+    bool HasRenderableWorldLabels() const;
 
     Microsoft::WRL::ComPtr<ID3D12RootSignature> sceneRootSignature;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> sceneTrianglePSO;
@@ -645,6 +659,9 @@ private:
 
     TextRenderer diagnosticText;
     bool diagnosticTextInitializationRequested = false;
+    bool diagnosticTextInitializationAutomatic = false;
+    bool diagnosticTextInitializedAutomatically = false;
+    bool diagnosticTextInitializationFailed = false;
     bool diagnosticTextEnabled = false;
     bool diagnosticWorldTextEnabled = false;
 

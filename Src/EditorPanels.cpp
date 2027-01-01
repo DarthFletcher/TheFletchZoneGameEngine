@@ -2317,6 +2317,7 @@ namespace EditorPanels
 
                 ImGui::Separator();
                 ImGui::TextUnformatted("Font Atlas Diagnostics");
+                ImGui::Text("Initialization: %s", gfx.GetDiagnosticTextInitializationStatus());
                 if (ImGui::Button("Generate / Validate Font Atlas##Diagnostics") && !gfx.IsDiagnosticTextInitialized())
                     gfx.RequestDiagnosticTextInitialization();
 

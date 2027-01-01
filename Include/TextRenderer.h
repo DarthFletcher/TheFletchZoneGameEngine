@@ -89,6 +89,8 @@ private:
     };
 
     bool EnsureFrameCapacity(UINT frameIndex, size_t requiredVertices);
+    // Releases per-frame upload resources while leaving the reusable atlas allocation intact.
+    void ReleaseFrameResources();
     static size_t NextCapacity(size_t requiredVertices);
     static D3D12_RESOURCE_DESC MakeBufferDescription(UINT64 size);
     bool BuildGlyphGeometry(const std::string& text, const DirectX::XMFLOAT4& color, std::vector<TextVertex>& outVertices) const;

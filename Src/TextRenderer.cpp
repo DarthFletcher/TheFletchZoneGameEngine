@@ -51,39 +51,51 @@ size_t TextRenderer::NextCapacity(size_t requiredVertices)
 
 bool TextRenderer::Initialize(ID3D12Device* device, const std::string& fontPath, float pixelSize)
 {
-    Release();
+    if (IsInitializedFor(device))
+        return true;
+
+    if (initialized_)
+        Release();
+    else
+    {
+        ReleaseFrameResources();
+        pipeline_.Release();
+    }
     lastError_.clear();
     if (!device)
     {
-        lastError_ = "Text renderer device is unavailable.";
+        lastError_ = "Device acquisition stage failed: text renderer device is unavailable.";
         return false;
     }
 
-    if (!atlas_.Generate(fontPath, pixelSize))
+    auto failInitialization = [this](const std::string& error)
     {
-        lastError_ = "Font atlas generation failed; see FontAtlas diagnostics.";
-        Release();
+        lastError_ = error;
+        ReleaseFrameResources();
+        pipeline_.Release();
+        device_ = nullptr;
+        initialized_ = false;
         return false;
+    };
+
+    if (atlas_.GetGlyphCount() == 0 && !atlas_.Generate(fontPath, pixelSize))
+    {
+        return failInitialization("Font atlas generation stage failed; see FontAtlas diagnostics.");
     }
     if (!atlas_.ValidateAscii(lastError_))
     {
         if (lastError_.empty())
             lastError_ = "Font atlas validation failed.";
-        Release();
-        return false;
+        return failInitialization(std::format("Font atlas validation stage failed: {}", lastError_));
     }
     if (!atlas_.UploadGpu())
     {
-        lastError_ = "Font atlas GPU upload failed; see FontAtlas diagnostics.";
-        Release();
-        return false;
+        return failInitialization("Font atlas GPU upload stage failed; see FontAtlas diagnostics.");
     }
 
     if (!pipeline_.Initialize(device))
     {
-        lastError_ = pipeline_.GetLastError();
-        Release();
-        return false;
+        return failInitialization(std::format("Text pipeline initialization stage failed: {}", pipeline_.GetLastError()));
     }
 
     device_ = device;
@@ -92,10 +104,8 @@ bool TextRenderer::Initialize(ID3D12Device* device, const std::string& fontPath,
     {
         if (!EnsureFrameCapacity(frameIndex, kInitialVertexCapacity))
         {
-            Release();
-            if (lastError_.empty())
-                lastError_ = "Text vertex-buffer initialization failed.";
-            return false;
+            const std::string error = lastError_.empty() ? "Text frame upload-resource initialization failed." : lastError_;
+            return failInitialization(std::format("Text frame upload-resource stage failed: {}", error));
         }
     }
 
@@ -104,6 +114,16 @@ bool TextRenderer::Initialize(ID3D12Device* device, const std::string& fontPath,
 }
 
 void TextRenderer::Release()
+{
+    ReleaseFrameResources();
+    atlas_.ReleaseGpu();
+    pipeline_.Release();
+    device_ = nullptr;
+    initialized_ = false;
+}
+
+// Releases mapped frame upload buffers without dropping the atlas descriptor, allowing safe initialization retries.
+void TextRenderer::ReleaseFrameResources()
 {
     for (FrameResources& frame : frames_)
     {
@@ -126,10 +146,6 @@ void TextRenderer::Release()
     worldVertices_.clear();
     worldLabelBatches_.clear();
     text_.clear();
-    atlas_.ReleaseGpu();
-    pipeline_.Release();
-    device_ = nullptr;
-    initialized_ = false;
 }
 
 bool TextRenderer::BuildGlyphGeometry(const std::string& text, const XMFLOAT4& color, std::vector<TextVertex>& outVertices) const
