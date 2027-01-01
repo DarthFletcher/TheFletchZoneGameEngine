@@ -1216,8 +1216,8 @@ void Graphics::Shutdown()
 #endif
 }
 
-// Collects stable-ID scene labels before TextRenderer::Prepare so any required upload-buffer growth
-// occurs at the synchronized frame boundary rather than while a render pass is recording.
+// Collects scene labels into one shared batch before TextRenderer::Prepare so upload growth happens at the synchronized frame boundary.
+// UseGlobal labels carry a shader sentinel resolved against the current global quality; explicit modes coexist per vertex without extra draws.
 void Graphics::PrepareWorldLabels()
 {
     std::vector<TextRenderer::WorldTextInstance> labels;
@@ -1240,6 +1240,7 @@ void Graphics::PrepareWorldLabels()
         drawLabel.text = label.text;
         drawLabel.color = label.color;
         drawLabel.worldScale = label.worldScale;
+        drawLabel.renderMode = static_cast<uint32_t>(label.renderingMode);
         DirectX::XMStoreFloat3(&drawLabel.worldPosition, worldPosition);
         labels.push_back(std::move(drawLabel));
     }

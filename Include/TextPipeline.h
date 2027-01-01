@@ -11,6 +11,7 @@ struct TextVertex
     DirectX::XMFLOAT3 position{};
     DirectX::XMFLOAT2 uv{};
     DirectX::XMFLOAT4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
+    uint32_t renderMode = 0;
 };
 
 struct TextTransformConstants

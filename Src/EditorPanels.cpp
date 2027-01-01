@@ -2316,59 +2316,52 @@ namespace EditorPanels
                     ImGui::Text("Pending Scene RT: %u x %u", gfx.GetPendingSceneRTWidth(), gfx.GetPendingSceneRTHeight());
 
                 ImGui::Separator();
-                ImGui::TextUnformatted("Font Atlas Diagnostics");
                 ImGui::Text("Initialization: %s", gfx.GetDiagnosticTextInitializationStatus());
-                if (ImGui::Button("Generate / Validate Font Atlas##Diagnostics") && !gfx.IsDiagnosticTextInitialized())
-                    gfx.RequestDiagnosticTextInitialization();
-
                 const TextRenderMode currentTextMode = gfx.GetDiagnosticTextRenderMode();
                 const char* currentTextModeLabel = currentTextMode == TextRenderMode::Sdf ? "SDF" : "Raster";
-                if (ImGui::BeginCombo("Text Rendering Mode##Diagnostics", currentTextModeLabel))
-                {
-                    for (const auto& mode : { std::pair<TextRenderMode, const char*>{ TextRenderMode::Raster, "Raster" },
-                        std::pair<TextRenderMode, const char*>{ TextRenderMode::Sdf, "SDF" } })
-                    {
-                        const bool selectedMode = currentTextMode == mode.first;
-                        if (ImGui::Selectable(mode.second, selectedMode))
-                            gfx.SetDiagnosticTextRenderMode(mode.first);
-                        if (selectedMode)
-                            ImGui::SetItemDefaultFocus();
-                    }
-                    ImGui::EndCombo();
-                }
-
-                const FontAtlas& diagnosticFontAtlas = gfx.GetDiagnosticFontAtlas();
-                const TextPipeline& diagnosticTextPipeline = gfx.GetDiagnosticTextPipeline();
-                ImGui::Text("Font: %s", diagnosticFontAtlas.GetFontPath().empty() ? "<not generated>" : diagnosticFontAtlas.GetFontPath().c_str());
-                if (!diagnosticFontAtlas.GetFontPath().empty())
-                {
-                    ImGui::Text("Atlas: %d x %d | Glyphs: %llu", diagnosticFontAtlas.GetWidth(), diagnosticFontAtlas.GetHeight(), static_cast<unsigned long long>(diagnosticFontAtlas.GetGlyphCount()));
-                    ImGui::Text("SDF: range=%.1f px | padding=%d px", diagnosticFontAtlas.GetSdfDistanceRange(), diagnosticFontAtlas.GetSdfPadding());
-                    const FontAtlasMetrics& metrics = diagnosticFontAtlas.GetMetrics();
-                    ImGui::Text("Metrics: ascent=%.2f descent=%.2f line=%.2f", metrics.ascent, metrics.descent, metrics.lineSpacing);
-                    if (const FontGlyph* glyph = diagnosticFontAtlas.FindGlyph('A'))
-                        ImGui::Text("Glyph A: size=%dx%d bearing=(%.2f,%.2f) advance=%.2f UV=(%.3f,%.3f)-(%.3f,%.3f)",
-                            glyph->width, glyph->height, glyph->bearingX, glyph->bearingY, glyph->advanceX,
-                            glyph->uv.x, glyph->uv.y, glyph->uv.z, glyph->uv.w);
-                    ImGui::Text("GPU upload/SRV: %s", diagnosticFontAtlas.IsGpuUploaded() ? "PASS" : "FAIL");
-                    if (diagnosticFontAtlas.IsGpuUploaded())
-                        ImGui::Text("SRV descriptor index: %u", diagnosticFontAtlas.GetDescriptor().index);
-                }
-
-                ImGui::Text("Text VS: %s", diagnosticTextPipeline.IsVertexShaderReady() ? "PASS" : "NOT INITIALIZED");
-                ImGui::Text("Text PS: %s", diagnosticTextPipeline.IsPixelShaderReady() ? "PASS" : "NOT INITIALIZED");
-                ImGui::Text("Text Root Signature: %s", diagnosticTextPipeline.IsRootSignatureReady() ? "PASS" : "NOT INITIALIZED");
-                ImGui::Text("Text PSO: %s", diagnosticTextPipeline.IsPipelineStateReady() ? "PASS" : "NOT INITIALIZED");
-                ImGui::Text("Text Depth: disabled, depth writes disabled");
+                ImGui::Text("Global Text Rendering Quality: %s", currentTextModeLabel);
                 if (!gfx.GetDiagnosticTextError().empty())
                     ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.25f, 1.0f), "%s", gfx.GetDiagnosticTextError().c_str());
 
-                bool renderTestText = gfx.IsDiagnosticTextEnabled();
-                if (ImGui::Checkbox("Render Test Text##Diagnostics", &renderTestText))
-                    gfx.SetDiagnosticTextEnabled(renderTestText && gfx.IsDiagnosticTextInitialized());
-                bool renderWorldTestText = gfx.IsDiagnosticWorldTextEnabled();
-                if (ImGui::Checkbox("Render World Test Text##Diagnostics", &renderWorldTestText))
-                    gfx.SetDiagnosticWorldTextEnabled(renderWorldTestText && gfx.IsDiagnosticTextInitialized());
+                if (ImGui::CollapsingHeader("Advanced Text Diagnostics"))
+                {
+                    ImGui::TextUnformatted("Font Atlas Diagnostics");
+                    if (ImGui::Button("Generate / Validate Font Atlas##Diagnostics") && !gfx.IsDiagnosticTextInitialized())
+                        gfx.RequestDiagnosticTextInitialization();
+                    if (ImGui::Button("Initialize Text Pipeline##Diagnostics") && !gfx.IsDiagnosticTextInitialized())
+                        gfx.RequestDiagnosticTextInitialization();
+
+                    const FontAtlas& diagnosticFontAtlas = gfx.GetDiagnosticFontAtlas();
+                    const TextPipeline& diagnosticTextPipeline = gfx.GetDiagnosticTextPipeline();
+                    ImGui::Text("Font: %s", diagnosticFontAtlas.GetFontPath().empty() ? "<not generated>" : diagnosticFontAtlas.GetFontPath().c_str());
+                    if (!diagnosticFontAtlas.GetFontPath().empty())
+                    {
+                        ImGui::Text("Atlas: %d x %d | Glyphs: %llu", diagnosticFontAtlas.GetWidth(), diagnosticFontAtlas.GetHeight(), static_cast<unsigned long long>(diagnosticFontAtlas.GetGlyphCount()));
+                        ImGui::Text("SDF: range=%.1f px | padding=%d px", diagnosticFontAtlas.GetSdfDistanceRange(), diagnosticFontAtlas.GetSdfPadding());
+                        const FontAtlasMetrics& metrics = diagnosticFontAtlas.GetMetrics();
+                        ImGui::Text("Metrics: ascent=%.2f descent=%.2f line=%.2f", metrics.ascent, metrics.descent, metrics.lineSpacing);
+                        if (const FontGlyph* glyph = diagnosticFontAtlas.FindGlyph('A'))
+                            ImGui::Text("Glyph A: size=%dx%d bearing=(%.2f,%.2f) advance=%.2f UV=(%.3f,%.3f)-(%.3f,%.3f)",
+                                glyph->width, glyph->height, glyph->bearingX, glyph->bearingY, glyph->advanceX,
+                                glyph->uv.x, glyph->uv.y, glyph->uv.z, glyph->uv.w);
+                        ImGui::Text("GPU upload/SRV: %s", diagnosticFontAtlas.IsGpuUploaded() ? "PASS" : "FAIL");
+                        if (diagnosticFontAtlas.IsGpuUploaded())
+                            ImGui::Text("SRV descriptor index: %u", diagnosticFontAtlas.GetDescriptor().index);
+                    }
+
+                    ImGui::Text("Text VS: %s", diagnosticTextPipeline.IsVertexShaderReady() ? "PASS" : "NOT INITIALIZED");
+                    ImGui::Text("Text PS: %s", diagnosticTextPipeline.IsPixelShaderReady() ? "PASS" : "NOT INITIALIZED");
+                    ImGui::Text("Text Root Signature: %s", diagnosticTextPipeline.IsRootSignatureReady() ? "PASS" : "NOT INITIALIZED");
+                    ImGui::Text("Text PSO: %s", diagnosticTextPipeline.IsPipelineStateReady() ? "PASS" : "NOT INITIALIZED");
+                    ImGui::Text("Text Depth: disabled, depth writes disabled");
+
+                    bool renderTestText = gfx.IsDiagnosticTextEnabled();
+                    if (ImGui::Checkbox("Render Test Text##Diagnostics", &renderTestText))
+                        gfx.SetDiagnosticTextEnabled(renderTestText && gfx.IsDiagnosticTextInitialized());
+                    bool renderWorldTestText = gfx.IsDiagnosticWorldTextEnabled();
+                    if (ImGui::Checkbox("Render World Test Text##Diagnostics", &renderWorldTestText))
+                        gfx.SetDiagnosticWorldTextEnabled(renderWorldTestText && gfx.IsDiagnosticTextInitialized());
+                }
 
                 ImGui::Separator();
 
@@ -3242,6 +3235,7 @@ namespace EditorPanels
                             if (prefabOverrides.visible) appendOverride("Visible");
                             if (prefabOverrides.material) appendOverride("Material");
                             if (prefabOverrides.vaultType) appendOverride("Vault Type");
+                            if (prefabOverrides.worldLabelRenderingMode) appendOverride("World Label Rendering Mode");
                             ImGui::TextColored(overrideTextColor, "Overrides: %s", overrideList.c_str());
                         }
                         else
@@ -3374,6 +3368,42 @@ namespace EditorPanels
                             pushWorldLabelUndo();
                         selected->worldLabel.color = { labelColor.x, labelColor.y, labelColor.z, labelColor.w };
                     }
+                    auto getWorldLabelRenderingModeLabel = [](WorldLabelRenderingMode mode)
+                    {
+                        switch (mode)
+                        {
+                        case WorldLabelRenderingMode::Raster: return "Raster (Classic)";
+                        case WorldLabelRenderingMode::Sdf: return "SDF (Smooth)";
+                        case WorldLabelRenderingMode::UseGlobal:
+                        default: return "Use Global";
+                        }
+                    };
+                    pushOverrideHighlight(hasPrefabOverrideState && prefabOverrides.worldLabelRenderingMode);
+                    ImGui::PushID(static_cast<int>(selected->instanceId));
+                    if (ImGui::BeginCombo("Rendering Mode##WorldLabel", getWorldLabelRenderingModeLabel(selected->worldLabel.renderingMode)))
+                    {
+                        constexpr WorldLabelRenderingMode modes[] = {
+                            WorldLabelRenderingMode::UseGlobal,
+                            WorldLabelRenderingMode::Raster,
+                            WorldLabelRenderingMode::Sdf,
+                        };
+                        for (WorldLabelRenderingMode mode : modes)
+                        {
+                            const bool isCurrent = selected->worldLabel.renderingMode == mode;
+                            if (ImGui::Selectable(getWorldLabelRenderingModeLabel(mode), isCurrent))
+                            {
+                                pushWorldLabelUndo();
+                                selected->worldLabel.renderingMode = mode;
+                            }
+                            if (isCurrent)
+                                ImGui::SetItemDefaultFocus();
+                        }
+                        ImGui::EndCombo();
+                    }
+                    ImGui::PopID();
+                    popOverrideHighlight(hasPrefabOverrideState && prefabOverrides.worldLabelRenderingMode);
+                    drawOverrideControls(hasPrefabOverrideState && prefabOverrides.worldLabelRenderingMode,
+                        "WorldLabelRenderingMode", PrefabProperty::WorldLabelRenderingMode);
                     float labelScale = selected->worldLabel.worldScale;
                     if (DrawTickFloat("World Scale", labelScale, 0.001f, 1.0f, 0.001f, "%.3f"))
                     {

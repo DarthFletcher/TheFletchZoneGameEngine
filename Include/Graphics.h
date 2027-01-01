@@ -239,7 +239,7 @@ public:
 
     // Queues creation of the diagnostic text resources for the next safe frame boundary.
     void RequestDiagnosticTextInitialization();
-    // Rebuilds the frame's scene-owned world-label batch before GPU resources are prepared.
+    // Rebuilds one shared world-label batch before GPU preparation; UseGlobal is resolved by the shader from the current global quality each frame.
     void PrepareWorldLabels();
     // Enables or disables the fixed diagnostic text draw in the Scene View.
     void SetDiagnosticTextEnabled(bool enabled) { diagnosticTextEnabled = enabled; }

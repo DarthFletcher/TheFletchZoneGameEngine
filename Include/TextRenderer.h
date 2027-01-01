@@ -20,6 +20,7 @@ public:
         DirectX::XMFLOAT4 color{ 1.0f, 1.0f, 1.0f, 1.0f };
         DirectX::XMFLOAT3 worldPosition{};
         float worldScale = 0.02f;
+        uint32_t renderMode = 0;
     };
 
     // Creates the font atlas, text pipeline, and per-back-buffer upload resources.
@@ -31,7 +32,7 @@ public:
     bool SetText(const std::string& text);
     // Builds a second CPU glyph batch for a camera-facing world-space label.
     bool SetWorldText(const std::string& text, const DirectX::XMFLOAT4& color);
-    // Rebuilds one CPU world-label batch; GPU resources remain shared and frame-safe.
+    // Rebuilds one CPU world-label batch; UseGlobal stays dynamic and each vertex mode lets Raster, SDF, and inherited labels share one draw.
     bool SetWorldLabels(const std::vector<WorldTextInstance>& labels);
     // Grows only the upload buffer for the completed frame slot when the text needs more vertices.
     bool Prepare(UINT frameIndex);
@@ -93,7 +94,8 @@ private:
     void ReleaseFrameResources();
     static size_t NextCapacity(size_t requiredVertices);
     static D3D12_RESOURCE_DESC MakeBufferDescription(UINT64 size);
-    bool BuildGlyphGeometry(const std::string& text, const DirectX::XMFLOAT4& color, std::vector<TextVertex>& outVertices) const;
+    bool BuildGlyphGeometry(const std::string& text, const DirectX::XMFLOAT4& color, uint32_t renderMode,
+        std::vector<TextVertex>& outVertices) const;
 
     ID3D12Device* device_ = nullptr;
     FontAtlas atlas_;

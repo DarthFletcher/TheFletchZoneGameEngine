@@ -79,6 +79,13 @@ struct CameraComponent
     float farClip = 100.0f;
 };
 
+enum class WorldLabelRenderingMode : uint8_t
+{
+    UseGlobal = 0,
+    Raster = 1,
+    Sdf = 2,
+};
+
 // Scene-owned editable text rendered as a camera-facing world-space label.
 struct WorldLabel
 {
@@ -88,6 +95,7 @@ struct WorldLabel
     float worldScale = 0.02f;
     DirectX::XMFLOAT3 localOffset{ 0.0f, 1.5f, 0.0f };
     bool visible = true;
+    WorldLabelRenderingMode renderingMode = WorldLabelRenderingMode::UseGlobal;
 };
 
 struct SceneInstance
@@ -155,10 +163,11 @@ struct PrefabOverrideState
     bool visible = false;
     bool material = false;
     bool vaultType = false;
+    bool worldLabelRenderingMode = false;
 
     bool Any() const
     {
-        return name || rotation || scale || visible || material || vaultType;
+        return name || rotation || scale || visible || material || vaultType || worldLabelRenderingMode;
     }
 };
 
@@ -170,6 +179,7 @@ enum class PrefabProperty : uint8_t
     Visible,
     Material,
     VaultType,
+    WorldLabelRenderingMode,
 };
 
 class Scene

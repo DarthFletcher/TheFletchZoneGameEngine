@@ -148,7 +148,8 @@ void TextRenderer::ReleaseFrameResources()
     text_.clear();
 }
 
-bool TextRenderer::BuildGlyphGeometry(const std::string& text, const XMFLOAT4& color, std::vector<TextVertex>& outVertices) const
+bool TextRenderer::BuildGlyphGeometry(const std::string& text, const XMFLOAT4& color, uint32_t renderMode,
+    std::vector<TextVertex>& outVertices) const
 {
     outVertices.clear();
     if (text.empty())
@@ -187,10 +188,10 @@ bool TextRenderer::BuildGlyphGeometry(const std::string& text, const XMFLOAT4& c
             const float right = left + static_cast<float>(glyph->width);
             const float bottom = top + static_cast<float>(glyph->height);
 
-            const TextVertex topLeft{ { left, top, 0.0f }, { glyph->uv.x, glyph->uv.y }, color };
-            const TextVertex topRight{ { right, top, 0.0f }, { glyph->uv.z, glyph->uv.y }, color };
-            const TextVertex bottomLeft{ { left, bottom, 0.0f }, { glyph->uv.x, glyph->uv.w }, color };
-            const TextVertex bottomRight{ { right, bottom, 0.0f }, { glyph->uv.z, glyph->uv.w }, color };
+            const TextVertex topLeft{ { left, top, 0.0f }, { glyph->uv.x, glyph->uv.y }, color, renderMode };
+            const TextVertex topRight{ { right, top, 0.0f }, { glyph->uv.z, glyph->uv.y }, color, renderMode };
+            const TextVertex bottomLeft{ { left, bottom, 0.0f }, { glyph->uv.x, glyph->uv.w }, color, renderMode };
+            const TextVertex bottomRight{ { right, bottom, 0.0f }, { glyph->uv.z, glyph->uv.w }, color, renderMode };
             outVertices.insert(outVertices.end(), { topLeft, topRight, bottomLeft, bottomLeft, topRight, bottomRight });
         }
 
@@ -205,17 +206,17 @@ bool TextRenderer::SetText(const std::string& text)
     if (!initialized_)
         return false;
     text_ = text;
-    return BuildGlyphGeometry(text, { 1.0f, 0.92f, 0.35f, 1.0f }, vertices_);
+    return BuildGlyphGeometry(text, { 1.0f, 0.92f, 0.35f, 1.0f }, 0, vertices_);
 }
 
 bool TextRenderer::SetWorldText(const std::string& text, const XMFLOAT4& color)
 {
     if (!initialized_)
         return false;
-    return BuildGlyphGeometry(text, color, worldVertices_);
+    return BuildGlyphGeometry(text, color, 0, worldVertices_);
 }
 
-// Rebuilds one CPU vertex batch for persistent labels without allocating GPU resources per label.
+// Rebuilds one shared CPU vertex batch; each label carries its own mode while UseGlobal remains dynamic.
 bool TextRenderer::SetWorldLabels(const std::vector<WorldTextInstance>& labels)
 {
     worldVertices_.clear();
@@ -226,7 +227,7 @@ bool TextRenderer::SetWorldLabels(const std::vector<WorldTextInstance>& labels)
             continue;
 
         std::vector<TextVertex> geometry;
-        if (!BuildGlyphGeometry(label.text, label.color, geometry))
+        if (!BuildGlyphGeometry(label.text, label.color, label.renderMode, geometry))
             return false;
 
         WorldLabelBatch batch{};
@@ -425,6 +426,7 @@ void TextRenderer::DrawWorld(ID3D12GraphicsCommandList* commandList, UINT frameI
         XMStoreFloat3(&frame.mappedWorldVertices[i].position, world);
         frame.mappedWorldVertices[i].uv = source.uv;
         frame.mappedWorldVertices[i].color = source.color;
+        frame.mappedWorldVertices[i].renderMode = source.renderMode;
     }
 
     const XMMATRIX projection = XMLoadFloat4x4(&camera.proj);
@@ -445,7 +447,7 @@ void TextRenderer::DrawWorld(ID3D12GraphicsCommandList* commandList, UINT frameI
     commandList->DrawInstanced(static_cast<UINT>(worldVertices_.size()), 1, 0, 0);
 }
 
-// Transforms every persistent label into the shared frame upload buffer and submits one draw.
+// Transforms persistent labels into one frame-safe vertex stream; flat per-vertex modes let Raster, SDF, and global-inherited labels share the same draw.
 void TextRenderer::DrawWorldLabels(ID3D12GraphicsCommandList* commandList, UINT frameIndex, const CameraData& camera) const
 {
     if (!initialized_ || !commandList || frameIndex >= kFrameCount || worldLabelBatches_.empty())
@@ -473,6 +475,7 @@ void TextRenderer::DrawWorldLabels(ID3D12GraphicsCommandList* commandList, UINT 
             XMStoreFloat3(&destination.position, world);
             destination.uv = source.uv;
             destination.color = source.color;
+            destination.renderMode = source.renderMode;
         }
     }
 

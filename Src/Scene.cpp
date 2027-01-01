@@ -1459,6 +1459,15 @@ namespace
         readNumber("\"worldLabelScale\"", outInstance.worldLabel.worldScale);
         readVector3("\"worldLabelOffset\"", outInstance.worldLabel.localOffset);
         readBool("\"worldLabelVisible\"", outInstance.worldLabel.visible);
+        outInstance.worldLabel.renderingMode = WorldLabelRenderingMode::UseGlobal;
+        float worldLabelRenderModeValue = 0.0f;
+        if (readNumber("\"worldLabelRenderingMode\"", worldLabelRenderModeValue) && std::isfinite(worldLabelRenderModeValue))
+        {
+            if (worldLabelRenderModeValue == static_cast<float>(WorldLabelRenderingMode::Raster))
+                outInstance.worldLabel.renderingMode = WorldLabelRenderingMode::Raster;
+            else if (worldLabelRenderModeValue == static_cast<float>(WorldLabelRenderingMode::Sdf))
+                outInstance.worldLabel.renderingMode = WorldLabelRenderingMode::Sdf;
+        }
 
         outInstance.instanceId = static_cast<uint32_t>(idValue);
         outInstance.parentInstanceId = static_cast<uint32_t>(parentValue);
@@ -1576,10 +1585,11 @@ namespace
         bool Visible = false;
         bool Material = false;
         bool VaultType = false;
+        bool WorldLabelRenderingMode = false;
 
         bool Any() const
         {
-            return Name || Position || Rotation || Scale || Visible || Material || VaultType;
+            return Name || Position || Rotation || Scale || Visible || Material || VaultType || WorldLabelRenderingMode;
         }
     };
 
@@ -1795,6 +1805,7 @@ namespace
         readBool("\"overrideVisible\"", overrides.Visible);
         readBool("\"overrideMaterial\"", overrides.Material);
         readBool("\"overrideVaultType\"", overrides.VaultType);
+        readBool("\"overrideWorldLabelRenderingMode\"", overrides.WorldLabelRenderingMode);
         return overrides;
     }
 
@@ -1977,7 +1988,8 @@ namespace
         out << indent << "  \"worldLabelColor\": [" << instance.worldLabel.color.x << ", " << instance.worldLabel.color.y << ", " << instance.worldLabel.color.z << ", " << instance.worldLabel.color.w << "],\n";
         out << indent << "  \"worldLabelScale\": " << instance.worldLabel.worldScale << ",\n";
         out << indent << "  \"worldLabelOffset\": [" << instance.worldLabel.localOffset.x << ", " << instance.worldLabel.localOffset.y << ", " << instance.worldLabel.localOffset.z << "],\n";
-        out << indent << "  \"worldLabelVisible\": " << (instance.worldLabel.visible ? "true" : "false") << "\n";
+        out << indent << "  \"worldLabelVisible\": " << (instance.worldLabel.visible ? "true" : "false") << ",\n";
+        out << indent << "  \"worldLabelRenderingMode\": " << static_cast<int>(instance.worldLabel.renderingMode) << "\n";
         out << indent << "}";
     }
 
@@ -2010,7 +2022,9 @@ namespace
         out << indent << "  \"overrideScale\": " << (instance.Overrides.Scale ? "true" : "false") << ",\n";
         out << indent << "  \"overrideVisible\": " << (instance.Overrides.Visible ? "true" : "false") << ",\n";
         out << indent << "  \"overrideMaterial\": " << (instance.Overrides.Material ? "true" : "false") << ",\n";
-        out << indent << "  \"overrideVaultType\": " << (instance.Overrides.VaultType ? "true" : "false") << "\n";
+        out << indent << "  \"overrideVaultType\": " << (instance.Overrides.VaultType ? "true" : "false") << ",\n";
+        out << indent << "  \"overrideWorldLabelRenderingMode\": " << (instance.Overrides.WorldLabelRenderingMode ? "true" : "false") << ",\n";
+        out << indent << "  \"worldLabelRenderingMode\": " << static_cast<int>(instance.Instance.worldLabel.renderingMode) << "\n";
         out << indent << "}";
     }
 
@@ -2281,7 +2295,14 @@ namespace
         file << "  \"cameraMain\": " << (prefab.camera.isMain ? "true" : "false") << ",\n";
         file << "  \"cameraFovY\": " << prefab.camera.fovY << ",\n";
         file << "  \"cameraNearClip\": " << prefab.camera.nearClip << ",\n";
-        file << "  \"cameraFarClip\": " << prefab.camera.farClip << "\n";
+        file << "  \"cameraFarClip\": " << prefab.camera.farClip << ",\n";
+        file << "  \"worldLabelEnabled\": " << (prefab.worldLabel.enabled ? "true" : "false") << ",\n";
+        file << "  \"worldLabelText\": \"" << EscapeJsonString(prefab.worldLabel.text) << "\",\n";
+        file << "  \"worldLabelColor\": [" << prefab.worldLabel.color.x << ", " << prefab.worldLabel.color.y << ", " << prefab.worldLabel.color.z << ", " << prefab.worldLabel.color.w << "],\n";
+        file << "  \"worldLabelScale\": " << prefab.worldLabel.worldScale << ",\n";
+        file << "  \"worldLabelOffset\": [" << prefab.worldLabel.localOffset.x << ", " << prefab.worldLabel.localOffset.y << ", " << prefab.worldLabel.localOffset.z << "],\n";
+        file << "  \"worldLabelVisible\": " << (prefab.worldLabel.visible ? "true" : "false") << ",\n";
+        file << "  \"worldLabelRenderingMode\": " << static_cast<int>(prefab.worldLabel.renderingMode) << "\n";
         file << "\n}\n";
         return file.good();
     }
@@ -3911,6 +3932,7 @@ bool Scene::SaveSelectedAsPrefabVariant(const std::string& path, const std::stri
         variant.Overrides.Visible = (prefabInstance.visible != baseIt->visible);
         variant.Overrides.Material = (prefabInstance.materialIndex != baseIt->materialIndex);
         variant.Overrides.VaultType = (prefabInstance.vaultType != baseIt->vaultType);
+        variant.Overrides.WorldLabelRenderingMode = prefabInstance.worldLabel.renderingMode != baseIt->worldLabel.renderingMode;
         variantInstances.push_back(std::move(variant));
     }
 
@@ -4051,6 +4073,9 @@ bool Scene::ApplySelectedPrefabProperty(PrefabProperty property)
     case PrefabProperty::VaultType:
         prefab.vaultType = selected->vaultType;
         break;
+    case PrefabProperty::WorldLabelRenderingMode:
+        prefab.worldLabel.renderingMode = selected->worldLabel.renderingMode;
+        break;
     default:
         return false;
     }
@@ -4129,6 +4154,9 @@ bool Scene::RevertSelectedPrefabProperty(PrefabProperty property)
     case PrefabProperty::VaultType:
         selected->vaultType = prefab.vaultType;
         break;
+    case PrefabProperty::WorldLabelRenderingMode:
+        selected->worldLabel.renderingMode = prefab.worldLabel.renderingMode;
+        break;
     default:
         return false;
     }
@@ -4196,6 +4224,7 @@ bool Scene::TryGetPrefabOverrideState(uint32_t instanceId, PrefabOverrideState& 
     outState.visible = (instance->visible != prefab.visible);
     outState.material = (instance->materialIndex != prefab.materialIndex);
     outState.vaultType = (instance->vaultType != prefab.vaultType);
+    outState.worldLabelRenderingMode = instance->worldLabel.renderingMode != prefab.worldLabel.renderingMode;
     return true;
 }
 
@@ -4251,7 +4280,8 @@ std::string Scene::SerializeToString()
         out << "      \"worldLabelColor\": [" << inst.worldLabel.color.x << ", " << inst.worldLabel.color.y << ", " << inst.worldLabel.color.z << ", " << inst.worldLabel.color.w << "],\n";
         out << "      \"worldLabelScale\": " << inst.worldLabel.worldScale << ",\n";
         out << "      \"worldLabelOffset\": [" << inst.worldLabel.localOffset.x << ", " << inst.worldLabel.localOffset.y << ", " << inst.worldLabel.localOffset.z << "],\n";
-        out << "      \"worldLabelVisible\": " << (inst.worldLabel.visible ? "true" : "false") << "\n";
+        out << "      \"worldLabelVisible\": " << (inst.worldLabel.visible ? "true" : "false") << ",\n";
+        out << "      \"worldLabelRenderingMode\": " << static_cast<int>(inst.worldLabel.renderingMode) << "\n";
         out << "    }";
         if (i + 1 < s_SceneInstances.size())
             out << ",";
