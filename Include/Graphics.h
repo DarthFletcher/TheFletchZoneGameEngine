@@ -637,6 +637,8 @@ private:
     void EnsureSceneGeometry();
     // Detects labels eligible for world rendering so initialization can be queued before rendering.
     bool HasRenderableWorldLabels() const;
+    // Refreshes cached label anchors and hierarchy visibility after gameplay updates, without allocating during the render pass.
+    void RefreshWorldLabelTransforms();
 
     Microsoft::WRL::ComPtr<ID3D12RootSignature> sceneRootSignature;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> sceneTrianglePSO;

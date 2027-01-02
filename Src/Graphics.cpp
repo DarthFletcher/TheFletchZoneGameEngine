@@ -1216,8 +1216,9 @@ void Graphics::Shutdown()
 #endif
 }
 
-// Collects scene labels into one shared batch before TextRenderer::Prepare so upload growth happens at the synchronized frame boundary.
-// UseGlobal labels carry a shader sentinel resolved against the current global quality; explicit modes coexist per vertex without extra draws.
+// Collects persistent labels into one shared batch before TextRenderer::Prepare so upload growth happens at the synchronized frame boundary.
+// Anchors are refreshed from the effective Scene matrices after RuntimeWorld synchronization immediately before Game View drawing;
+// UseGlobal and explicit Raster/SDF modes coexist per vertex, while the diagnostic label remains flagged as Scene View-only.
 void Graphics::PrepareWorldLabels()
 {
     std::vector<TextRenderer::WorldTextInstance> labels;
@@ -1241,15 +1242,43 @@ void Graphics::PrepareWorldLabels()
         drawLabel.color = label.color;
         drawLabel.worldScale = label.worldScale;
         drawLabel.renderMode = static_cast<uint32_t>(label.renderingMode);
+        drawLabel.sourceInstanceId = instance.instanceId;
         DirectX::XMStoreFloat3(&drawLabel.worldPosition, worldPosition);
         labels.push_back(std::move(drawLabel));
     }
 
     if (diagnosticWorldTextEnabled)
-        labels.push_back({ "WORLD TEXT TEST", { 0.35f, 0.90f, 1.0f, 1.0f }, { 0.0f, 1.5f, 0.0f }, 0.02f });
+        labels.push_back({ "WORLD TEXT TEST", { 0.35f, 0.90f, 1.0f, 1.0f }, { 0.0f, 1.5f, 0.0f }, 0.02f, 0, 0, true });
 
     if (!diagnosticText.SetWorldLabels(labels))
         Logger::Log(LogLevel::Error, diagnosticText.GetLastError(), "TextRenderer");
+}
+
+// Recomputes cached label anchors from current effective Scene transforms after Game::Update has synchronized runtime transforms.
+// This only updates CPU-side batch metadata; glyph geometry and fence-safe viewport GPU storage remain prepared at BeginFrame.
+void Graphics::RefreshWorldLabelTransforms()
+{
+    if (!diagnosticText.IsInitializedFor(device.Get()))
+        return;
+
+    diagnosticText.BeginWorldLabelTransformUpdate();
+    for (const SceneInstance& instance : Scene::GetInstances())
+    {
+        const WorldLabel& label = instance.worldLabel;
+        if (!label.enabled || !label.visible || label.text.empty() || label.worldScale <= 0.0f ||
+            !Scene::IsInstanceActiveInHierarchy(instance.instanceId))
+            continue;
+
+        DirectX::XMFLOAT4X4 world{};
+        if (!Scene::TryGetInstanceWorldMatrix(instance.instanceId, world))
+            continue;
+
+        const DirectX::XMVECTOR worldPosition = DirectX::XMVector3TransformCoord(
+            DirectX::XMLoadFloat3(&label.localOffset), DirectX::XMLoadFloat4x4(&world));
+        DirectX::XMFLOAT3 position{};
+        DirectX::XMStoreFloat3(&position, worldPosition);
+        diagnosticText.UpdateWorldLabelTransform(instance.instanceId, position);
+    }
 }
 
 // Returns whether the current scene contains an active, enabled, visible label with drawable text.
@@ -2134,6 +2163,7 @@ void Graphics::BeginFrame(HWND hWnd)
                 "TextRenderer");
         }
     }
+    // The current back-buffer fence was waited before this point; prepare both viewport allocations here so neither render pass grows buffers.
     if (diagnosticText.IsInitializedFor(device.Get()))
         PrepareWorldLabels();
     if (diagnosticText.IsInitializedFor(device.Get()) && !diagnosticText.Prepare(currentBackBufferIndex))
@@ -3391,14 +3421,17 @@ void Graphics::RenderSceneToTarget()
     if (diagnosticTextEnabled && diagnosticText.IsInitializedFor(device.Get()))
         diagnosticText.Draw(commandList.Get(), currentBackBufferIndex, sceneRTWidth, sceneRTHeight);
     if (diagnosticText.IsInitializedFor(device.Get()))
-        diagnosticText.DrawWorldLabels(commandList.Get(), currentBackBufferIndex, camera);
+    {
+        RefreshWorldLabelTransforms();
+        diagnosticText.DrawWorldLabels(commandList.Get(), currentBackBufferIndex, camera, TextRenderer::WorldTextViewport::Scene);
+    }
 
     transitionResource(sceneRenderTarget.Get(), sceneRTState, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }
 
-// Records the runtime Game View pass into its offscreen color/depth targets.
-// Editing mode skips this pass; otherwise the target transitions from shader
-// sampling to render-target use and back before returning to the UI.
+// Records the runtime Game View geometry and persistent world labels into its offscreen color/depth targets.
+// The main gameplay camera (including runtime First/Third-Person and Tactical transforms) is rebuilt for the Game View aspect;
+// geometry and labels share that camera, viewport, scissor, RTV, and DSV, then the color target returns to shader-resource state.
 void Graphics::RenderGameViewToTarget()
 {
     if (Engine::GetState() == Engine::State::Editing)
@@ -3458,6 +3491,16 @@ void Graphics::RenderGameViewToTarget()
     sceneCtx.camera = &camera;
 
     Scene::Render(sceneCtx);
+
+    if (diagnosticText.IsInitializedFor(device.Get()))
+    {
+        RefreshWorldLabelTransforms();
+        const D3D12_VIEWPORT viewport{ 0.0f, 0.0f, static_cast<float>(gameRTWidth), static_cast<float>(gameRTHeight), 0.0f, 1.0f };
+        const D3D12_RECT scissor{ 0, 0, static_cast<LONG>(gameRTWidth), static_cast<LONG>(gameRTHeight) };
+        commandList->RSSetViewports(1, &viewport);
+        commandList->RSSetScissorRects(1, &scissor);
+        diagnosticText.DrawWorldLabels(commandList.Get(), currentBackBufferIndex, camera, TextRenderer::WorldTextViewport::Game);
+    }
 
     transitionResource(gameRenderTarget.Get(), gameRTState, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
 }

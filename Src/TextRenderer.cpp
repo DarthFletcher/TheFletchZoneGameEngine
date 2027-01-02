@@ -133,12 +133,15 @@ void TextRenderer::ReleaseFrameResources()
             frame.transformBuffer->Unmap(0, nullptr);
         if (frame.styleBuffer)
             frame.styleBuffer->Unmap(0, nullptr);
-        if (frame.worldVertexBuffer)
-            frame.worldVertexBuffer->Unmap(0, nullptr);
-        if (frame.worldTransformBuffer)
-            frame.worldTransformBuffer->Unmap(0, nullptr);
-        if (frame.worldStyleBuffer)
-            frame.worldStyleBuffer->Unmap(0, nullptr);
+        for (FrameResources::WorldViewportResources& world : frame.world)
+        {
+            if (world.vertexBuffer)
+                world.vertexBuffer->Unmap(0, nullptr);
+            if (world.transformBuffer)
+                world.transformBuffer->Unmap(0, nullptr);
+            if (world.styleBuffer)
+                world.styleBuffer->Unmap(0, nullptr);
+        }
         frame = {};
     }
 
@@ -235,10 +238,35 @@ bool TextRenderer::SetWorldLabels(const std::vector<WorldTextInstance>& labels)
         batch.vertexCount = geometry.size();
         batch.worldPosition = label.worldPosition;
         batch.worldScale = label.worldScale;
+        batch.sourceInstanceId = label.sourceInstanceId;
+        batch.sceneViewOnly = label.sceneViewOnly;
         worldVertices_.insert(worldVertices_.end(), geometry.begin(), geometry.end());
         worldLabelBatches_.push_back(batch);
     }
     return true;
+}
+
+// Hides persistent cached labels until their current scene transforms and hierarchy visibility are refreshed.
+void TextRenderer::BeginWorldLabelTransformUpdate()
+{
+    for (WorldLabelBatch& batch : worldLabelBatches_)
+    {
+        if (batch.sourceInstanceId != 0)
+            batch.visible = false;
+    }
+}
+
+// Updates a cached persistent label anchor without rebuilding geometry or touching GPU resource ownership.
+void TextRenderer::UpdateWorldLabelTransform(uint32_t sourceInstanceId, const XMFLOAT3& worldPosition)
+{
+    for (WorldLabelBatch& batch : worldLabelBatches_)
+    {
+        if (batch.sourceInstanceId == sourceInstanceId)
+        {
+            batch.worldPosition = worldPosition;
+            batch.visible = true;
+        }
+    }
 }
 
 bool TextRenderer::EnsureFrameCapacity(UINT frameIndex, size_t requiredVertices)
@@ -247,80 +275,71 @@ bool TextRenderer::EnsureFrameCapacity(UINT frameIndex, size_t requiredVertices)
         return false;
 
     FrameResources& frame = frames_[frameIndex];
-    if (frame.vertexBuffer && frame.vertexCapacity >= requiredVertices && frame.transformBuffer && frame.styleBuffer &&
-        frame.worldVertexBuffer && frame.worldTransformBuffer && frame.worldStyleBuffer)
+    const bool worldResourcesReady = frame.world[0].vertexBuffer && frame.world[0].transformBuffer && frame.world[0].styleBuffer &&
+        frame.world[1].vertexBuffer && frame.world[1].transformBuffer && frame.world[1].styleBuffer;
+    if (frame.vertexBuffer && frame.vertexCapacity >= requiredVertices && frame.transformBuffer && frame.styleBuffer && worldResourcesReady)
         return true;
 
-    const size_t capacity = NextCapacity(requiredVertices);
+    const size_t capacity = NextCapacity((std::max)(requiredVertices, frame.vertexCapacity));
     const D3D12_HEAP_PROPERTIES uploadHeap = MakeUploadHeapProperties();
     const D3D12_RESOURCE_DESC vertexDescription = MakeBufferDescription(static_cast<UINT64>(capacity * sizeof(TextVertex)));
     const D3D12_RESOURCE_DESC constantDescription = MakeBufferDescription(256);
     ComPtr<ID3D12Resource> vertexBuffer;
     ComPtr<ID3D12Resource> transformBuffer;
     ComPtr<ID3D12Resource> styleBuffer;
-    ComPtr<ID3D12Resource> worldVertexBuffer;
-    ComPtr<ID3D12Resource> worldTransformBuffer;
-    ComPtr<ID3D12Resource> worldStyleBuffer;
+    FrameResources::WorldViewportResources worldResources[2]{};
 
-    HRESULT hr = device_->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &vertexDescription,
-        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&vertexBuffer));
-    if (FAILED(hr))
+    auto createBuffer = [&](const D3D12_RESOURCE_DESC& description, ComPtr<ID3D12Resource>& resource, const char* error) -> bool
     {
-        lastError_ = std::format("Text vertex buffer creation failed HR=0x{:08X}", static_cast<UINT>(hr));
+        const HRESULT hr = device_->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &description,
+            D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&resource));
+        if (FAILED(hr))
+        {
+            lastError_ = std::format("{} creation failed HR=0x{:08X}", error, static_cast<UINT>(hr));
+            return false;
+        }
+        return true;
+    };
+
+    if (!createBuffer(vertexDescription, vertexBuffer, "Text vertex buffer") ||
+        !createBuffer(constantDescription, transformBuffer, "Text transform buffer") ||
+        !createBuffer(constantDescription, styleBuffer, "Text style buffer"))
         return false;
-    }
-    hr = device_->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &vertexDescription,
-        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&worldVertexBuffer));
-    if (FAILED(hr))
+
+    for (UINT viewportIndex = 0; viewportIndex < 2; ++viewportIndex)
     {
-        lastError_ = std::format("World text vertex buffer creation failed HR=0x{:08X}", static_cast<UINT>(hr));
-        return false;
-    }
-    hr = device_->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &constantDescription,
-        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&worldTransformBuffer));
-    if (FAILED(hr))
-    {
-        lastError_ = std::format("World text transform buffer creation failed HR=0x{:08X}", static_cast<UINT>(hr));
-        return false;
-    }
-    hr = device_->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &constantDescription,
-        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&worldStyleBuffer));
-    if (FAILED(hr))
-    {
-        lastError_ = std::format("World text style buffer creation failed HR=0x{:08X}", static_cast<UINT>(hr));
-        return false;
-    }
-    hr = device_->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &constantDescription,
-        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&transformBuffer));
-    if (FAILED(hr))
-    {
-        lastError_ = std::format("Text transform buffer creation failed HR=0x{:08X}", static_cast<UINT>(hr));
-        return false;
-    }
-    hr = device_->CreateCommittedResource(&uploadHeap, D3D12_HEAP_FLAG_NONE, &constantDescription,
-        D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&styleBuffer));
-    if (FAILED(hr))
-    {
-        lastError_ = std::format("Text style buffer creation failed HR=0x{:08X}", static_cast<UINT>(hr));
-        return false;
+        const char* viewportName = viewportIndex == 0 ? "Scene View" : "Game View";
+        if (!createBuffer(vertexDescription, worldResources[viewportIndex].vertexBuffer, "World text vertex buffer") ||
+            !createBuffer(constantDescription, worldResources[viewportIndex].transformBuffer, "World text transform buffer") ||
+            !createBuffer(constantDescription, worldResources[viewportIndex].styleBuffer, "World text style buffer"))
+        {
+            lastError_ = std::format("{} {}", viewportName, lastError_);
+            return false;
+        }
     }
 
     TextVertex* mappedVertices = nullptr;
     TextTransformConstants* mappedTransform = nullptr;
     TextStyleConstants* mappedStyle = nullptr;
-    TextVertex* mappedWorldVertices = nullptr;
-    TextTransformConstants* mappedWorldTransform = nullptr;
-    TextStyleConstants* mappedWorldStyle = nullptr;
     const D3D12_RANGE readRange{ 0, 0 };
     if (FAILED(vertexBuffer->Map(0, &readRange, reinterpret_cast<void**>(&mappedVertices))) ||
         FAILED(transformBuffer->Map(0, &readRange, reinterpret_cast<void**>(&mappedTransform))) ||
-        FAILED(styleBuffer->Map(0, &readRange, reinterpret_cast<void**>(&mappedStyle))) ||
-        FAILED(worldVertexBuffer->Map(0, &readRange, reinterpret_cast<void**>(&mappedWorldVertices))) ||
-        FAILED(worldTransformBuffer->Map(0, &readRange, reinterpret_cast<void**>(&mappedWorldTransform))) ||
-        FAILED(worldStyleBuffer->Map(0, &readRange, reinterpret_cast<void**>(&mappedWorldStyle))))
+        FAILED(styleBuffer->Map(0, &readRange, reinterpret_cast<void**>(&mappedStyle))))
     {
         lastError_ = "Text upload buffer mapping failed.";
         return false;
+    }
+
+    for (UINT viewportIndex = 0; viewportIndex < 2; ++viewportIndex)
+    {
+        FrameResources::WorldViewportResources& world = worldResources[viewportIndex];
+        if (FAILED(world.vertexBuffer->Map(0, &readRange, reinterpret_cast<void**>(&world.mappedVertices))) ||
+            FAILED(world.transformBuffer->Map(0, &readRange, reinterpret_cast<void**>(&world.mappedTransform))) ||
+            FAILED(world.styleBuffer->Map(0, &readRange, reinterpret_cast<void**>(&world.mappedStyle))))
+        {
+            lastError_ = viewportIndex == 0 ? "Scene View world-text upload buffer mapping failed." : "Game View world-text upload buffer mapping failed.";
+            return false;
+        }
     }
 
     if (frame.vertexBuffer)
@@ -329,12 +348,15 @@ bool TextRenderer::EnsureFrameCapacity(UINT frameIndex, size_t requiredVertices)
         frame.transformBuffer->Unmap(0, nullptr);
     if (frame.styleBuffer)
         frame.styleBuffer->Unmap(0, nullptr);
-    if (frame.worldVertexBuffer)
-        frame.worldVertexBuffer->Unmap(0, nullptr);
-    if (frame.worldTransformBuffer)
-        frame.worldTransformBuffer->Unmap(0, nullptr);
-    if (frame.worldStyleBuffer)
-        frame.worldStyleBuffer->Unmap(0, nullptr);
+    for (FrameResources::WorldViewportResources& world : frame.world)
+    {
+        if (world.vertexBuffer)
+            world.vertexBuffer->Unmap(0, nullptr);
+        if (world.transformBuffer)
+            world.transformBuffer->Unmap(0, nullptr);
+        if (world.styleBuffer)
+            world.styleBuffer->Unmap(0, nullptr);
+    }
 
     frame.vertexBuffer = std::move(vertexBuffer);
     frame.mappedVertices = mappedVertices;
@@ -348,17 +370,22 @@ bool TextRenderer::EnsureFrameCapacity(UINT frameIndex, size_t requiredVertices)
     frame.styleBuffer = std::move(styleBuffer);
     frame.mappedStyle = mappedStyle;
     frame.styleGpuAddress = frame.styleBuffer->GetGPUVirtualAddress();
-    frame.worldVertexBuffer = std::move(worldVertexBuffer);
-    frame.mappedWorldVertices = mappedWorldVertices;
-    frame.worldVertexView.BufferLocation = frame.worldVertexBuffer->GetGPUVirtualAddress();
-    frame.worldVertexView.SizeInBytes = static_cast<UINT>(capacity * sizeof(TextVertex));
-    frame.worldVertexView.StrideInBytes = sizeof(TextVertex);
-    frame.worldTransformBuffer = std::move(worldTransformBuffer);
-    frame.mappedWorldTransform = mappedWorldTransform;
-    frame.worldTransformGpuAddress = frame.worldTransformBuffer->GetGPUVirtualAddress();
-    frame.worldStyleBuffer = std::move(worldStyleBuffer);
-    frame.mappedWorldStyle = mappedWorldStyle;
-    frame.worldStyleGpuAddress = frame.worldStyleBuffer->GetGPUVirtualAddress();
+    for (UINT viewportIndex = 0; viewportIndex < 2; ++viewportIndex)
+    {
+        FrameResources::WorldViewportResources& destination = frame.world[viewportIndex];
+        FrameResources::WorldViewportResources& source = worldResources[viewportIndex];
+        destination.vertexBuffer = std::move(source.vertexBuffer);
+        destination.mappedVertices = source.mappedVertices;
+        destination.vertexView.BufferLocation = destination.vertexBuffer->GetGPUVirtualAddress();
+        destination.vertexView.SizeInBytes = static_cast<UINT>(capacity * sizeof(TextVertex));
+        destination.vertexView.StrideInBytes = sizeof(TextVertex);
+        destination.transformBuffer = std::move(source.transformBuffer);
+        destination.mappedTransform = source.mappedTransform;
+        destination.transformGpuAddress = destination.transformBuffer->GetGPUVirtualAddress();
+        destination.styleBuffer = std::move(source.styleBuffer);
+        destination.mappedStyle = source.mappedStyle;
+        destination.styleGpuAddress = destination.styleBuffer->GetGPUVirtualAddress();
+    }
     return true;
 }
 
@@ -399,13 +426,14 @@ void TextRenderer::Draw(ID3D12GraphicsCommandList* commandList, UINT frameIndex,
 }
 
 void TextRenderer::DrawWorld(ID3D12GraphicsCommandList* commandList, UINT frameIndex, const CameraData& camera,
-    const XMFLOAT3& worldPosition, float worldScale) const
+    const XMFLOAT3& worldPosition, float worldScale, WorldTextViewport viewport) const
 {
     if (!initialized_ || !commandList || frameIndex >= kFrameCount || worldVertices_.empty() || worldScale <= 0.0f)
         return;
 
     const FrameResources& frame = frames_[frameIndex];
-    if (!frame.mappedWorldVertices || !frame.mappedWorldTransform || !frame.mappedWorldStyle ||
+    const FrameResources::WorldViewportResources& worldFrame = frame.world[static_cast<size_t>(viewport)];
+    if (!worldFrame.mappedVertices || !worldFrame.mappedTransform || !worldFrame.mappedStyle ||
         worldVertices_.size() > frame.vertexCapacity || !pipeline_.GetWorldPipelineState())
         return;
 
@@ -423,38 +451,40 @@ void TextRenderer::DrawWorld(ID3D12GraphicsCommandList* commandList, UINT frameI
         const TextVertex& source = worldVertices_[i];
         const XMVECTOR world = anchor + cameraRight * (source.position.x * worldScale) -
             cameraUp * (source.position.y * worldScale);
-        XMStoreFloat3(&frame.mappedWorldVertices[i].position, world);
-        frame.mappedWorldVertices[i].uv = source.uv;
-        frame.mappedWorldVertices[i].color = source.color;
-        frame.mappedWorldVertices[i].renderMode = source.renderMode;
+        XMStoreFloat3(&worldFrame.mappedVertices[i].position, world);
+        worldFrame.mappedVertices[i].uv = source.uv;
+        worldFrame.mappedVertices[i].color = source.color;
+        worldFrame.mappedVertices[i].renderMode = source.renderMode;
     }
 
     const XMMATRIX projection = XMLoadFloat4x4(&camera.proj);
-    XMStoreFloat4x4(&frame.mappedWorldTransform->worldViewProjection, XMMatrixTranspose(view * projection));
-    *frame.mappedWorldStyle = {};
-    frame.mappedWorldStyle->color = { 1.0f, 1.0f, 1.0f, 1.0f };
-    frame.mappedWorldStyle->opacity = 1.0f;
-    frame.mappedWorldStyle->renderMode = static_cast<float>(pipeline_.GetRenderMode() == TextRenderMode::Sdf ? 1 : 0);
-    frame.mappedWorldStyle->sdfDistanceRange = kFontAtlasSdfDistanceRange;
+    XMStoreFloat4x4(&worldFrame.mappedTransform->worldViewProjection, XMMatrixTranspose(view * projection));
+    *worldFrame.mappedStyle = {};
+    worldFrame.mappedStyle->color = { 1.0f, 1.0f, 1.0f, 1.0f };
+    worldFrame.mappedStyle->opacity = 1.0f;
+    worldFrame.mappedStyle->renderMode = static_cast<float>(pipeline_.GetRenderMode() == TextRenderMode::Sdf ? 1 : 0);
+    worldFrame.mappedStyle->sdfDistanceRange = kFontAtlasSdfDistanceRange;
 
     commandList->SetGraphicsRootSignature(pipeline_.GetRootSignature());
     commandList->SetPipelineState(pipeline_.GetWorldPipelineState());
-    commandList->SetGraphicsRootConstantBufferView(0, frame.worldTransformGpuAddress);
-    commandList->SetGraphicsRootConstantBufferView(1, frame.worldStyleGpuAddress);
+    commandList->SetGraphicsRootConstantBufferView(0, worldFrame.transformGpuAddress);
+    commandList->SetGraphicsRootConstantBufferView(1, worldFrame.styleGpuAddress);
     commandList->SetGraphicsRootDescriptorTable(2, atlas_.GetDescriptor().gpu);
     commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    commandList->IASetVertexBuffers(0, 1, &frame.worldVertexView);
+    commandList->IASetVertexBuffers(0, 1, &worldFrame.vertexView);
     commandList->DrawInstanced(static_cast<UINT>(worldVertices_.size()), 1, 0, 0);
 }
 
 // Transforms persistent labels into one frame-safe vertex stream; flat per-vertex modes let Raster, SDF, and global-inherited labels share the same draw.
-void TextRenderer::DrawWorldLabels(ID3D12GraphicsCommandList* commandList, UINT frameIndex, const CameraData& camera) const
+void TextRenderer::DrawWorldLabels(ID3D12GraphicsCommandList* commandList, UINT frameIndex, const CameraData& camera,
+    WorldTextViewport viewport) const
 {
     if (!initialized_ || !commandList || frameIndex >= kFrameCount || worldLabelBatches_.empty())
         return;
 
     const FrameResources& frame = frames_[frameIndex];
-    if (!frame.mappedWorldVertices || !frame.mappedWorldTransform || !frame.mappedWorldStyle ||
+    const FrameResources::WorldViewportResources& worldFrame = frame.world[static_cast<size_t>(viewport)];
+    if (!worldFrame.mappedVertices || !worldFrame.mappedTransform || !worldFrame.mappedStyle ||
         worldVertices_.size() > frame.vertexCapacity || !pipeline_.GetWorldPipelineState())
         return;
 
@@ -463,15 +493,19 @@ void TextRenderer::DrawWorldLabels(ID3D12GraphicsCommandList* commandList, UINT 
     const XMVECTOR cameraRight = XMVector3Normalize(XMVector3TransformNormal(XMVectorSet(1.0f, 0.0f, 0.0f, 0.0f), inverseView));
     const XMVECTOR cameraUp = XMVector3Normalize(XMVector3TransformNormal(XMVectorSet(0.0f, 1.0f, 0.0f, 0.0f), inverseView));
 
+    size_t outputVertexCount = 0;
     for (const WorldLabelBatch& batch : worldLabelBatches_)
     {
+        if (!batch.visible || (viewport == WorldTextViewport::Game && batch.sceneViewOnly))
+            continue;
+
         const XMVECTOR anchor = XMLoadFloat3(&batch.worldPosition);
         for (size_t i = 0; i < batch.vertexCount; ++i)
         {
             const TextVertex& source = worldVertices_[batch.firstVertex + i];
             const XMVECTOR world = anchor + cameraRight * (source.position.x * batch.worldScale) -
                 cameraUp * (source.position.y * batch.worldScale);
-            TextVertex& destination = frame.mappedWorldVertices[batch.firstVertex + i];
+            TextVertex& destination = worldFrame.mappedVertices[outputVertexCount++];
             XMStoreFloat3(&destination.position, world);
             destination.uv = source.uv;
             destination.color = source.color;
@@ -480,19 +514,19 @@ void TextRenderer::DrawWorldLabels(ID3D12GraphicsCommandList* commandList, UINT 
     }
 
     const XMMATRIX projection = XMLoadFloat4x4(&camera.proj);
-    XMStoreFloat4x4(&frame.mappedWorldTransform->worldViewProjection, XMMatrixTranspose(view * projection));
-    *frame.mappedWorldStyle = {};
-    frame.mappedWorldStyle->color = { 1.0f, 1.0f, 1.0f, 1.0f };
-    frame.mappedWorldStyle->opacity = 1.0f;
-    frame.mappedWorldStyle->renderMode = static_cast<float>(pipeline_.GetRenderMode() == TextRenderMode::Sdf ? 1 : 0);
-    frame.mappedWorldStyle->sdfDistanceRange = kFontAtlasSdfDistanceRange;
+    XMStoreFloat4x4(&worldFrame.mappedTransform->worldViewProjection, XMMatrixTranspose(view * projection));
+    *worldFrame.mappedStyle = {};
+    worldFrame.mappedStyle->color = { 1.0f, 1.0f, 1.0f, 1.0f };
+    worldFrame.mappedStyle->opacity = 1.0f;
+    worldFrame.mappedStyle->renderMode = static_cast<float>(pipeline_.GetRenderMode() == TextRenderMode::Sdf ? 1 : 0);
+    worldFrame.mappedStyle->sdfDistanceRange = kFontAtlasSdfDistanceRange;
 
     commandList->SetGraphicsRootSignature(pipeline_.GetRootSignature());
     commandList->SetPipelineState(pipeline_.GetWorldPipelineState());
-    commandList->SetGraphicsRootConstantBufferView(0, frame.worldTransformGpuAddress);
-    commandList->SetGraphicsRootConstantBufferView(1, frame.worldStyleGpuAddress);
+    commandList->SetGraphicsRootConstantBufferView(0, worldFrame.transformGpuAddress);
+    commandList->SetGraphicsRootConstantBufferView(1, worldFrame.styleGpuAddress);
     commandList->SetGraphicsRootDescriptorTable(2, atlas_.GetDescriptor().gpu);
     commandList->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-    commandList->IASetVertexBuffers(0, 1, &frame.worldVertexView);
-    commandList->DrawInstanced(static_cast<UINT>(worldVertices_.size()), 1, 0, 0);
+    commandList->IASetVertexBuffers(0, 1, &worldFrame.vertexView);
+    commandList->DrawInstanced(static_cast<UINT>(outputVertexCount), 1, 0, 0);
 }

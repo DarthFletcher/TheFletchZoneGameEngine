@@ -8,12 +8,19 @@
 #include <wrl.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <vector>
 
 class TextRenderer
 {
 public:
+    enum class WorldTextViewport : uint8_t
+    {
+        Scene,
+        Game,
+    };
+
     struct WorldTextInstance
     {
         std::string text;
@@ -21,6 +28,8 @@ public:
         DirectX::XMFLOAT3 worldPosition{};
         float worldScale = 0.02f;
         uint32_t renderMode = 0;
+        uint32_t sourceInstanceId = 0;
+        bool sceneViewOnly = false;
     };
 
     // Creates the font atlas, text pipeline, and per-back-buffer upload resources.
@@ -34,15 +43,21 @@ public:
     bool SetWorldText(const std::string& text, const DirectX::XMFLOAT4& color);
     // Rebuilds one CPU world-label batch; UseGlobal stays dynamic and each vertex mode lets Raster, SDF, and inherited labels share one draw.
     bool SetWorldLabels(const std::vector<WorldTextInstance>& labels);
-    // Grows only the upload buffer for the completed frame slot when the text needs more vertices.
+    // Marks cached persistent labels hidden before refreshing transforms from the current effective scene state.
+    void BeginWorldLabelTransformUpdate();
+    // Updates one cached label's world anchor without allocating or rebuilding CPU/GPU resources.
+    void UpdateWorldLabelTransform(uint32_t sourceInstanceId, const DirectX::XMFLOAT3& worldPosition);
+    // Grows this completed frame slot's screen and independent Scene/Game world-text buffers before render-pass recording.
     bool Prepare(UINT frameIndex);
     // Records one screen-aligned text draw into the active scene render pass.
     void Draw(ID3D12GraphicsCommandList* commandList, UINT frameIndex, UINT viewportWidth, UINT viewportHeight) const;
-    // Records the world batch using the supplied Scene View camera and fixed world anchor.
+    // Records the world batch using viewport-specific vertex and constant buffers.
     void DrawWorld(ID3D12GraphicsCommandList* commandList, UINT frameIndex, const CameraData& camera,
-        const DirectX::XMFLOAT3& worldPosition, float worldScale) const;
-    // Records all persistent labels as one camera-facing world-space draw.
-    void DrawWorldLabels(ID3D12GraphicsCommandList* commandList, UINT frameIndex, const CameraData& camera) const;
+        const DirectX::XMFLOAT3& worldPosition, float worldScale,
+        WorldTextViewport viewport = WorldTextViewport::Scene) const;
+    // Records persistent labels in one viewport-specific camera-facing draw; Scene-only diagnostics are omitted from Game View.
+    void DrawWorldLabels(ID3D12GraphicsCommandList* commandList, UINT frameIndex, const CameraData& camera,
+        WorldTextViewport viewport = WorldTextViewport::Scene) const;
 
     bool IsInitialized() const { return initialized_; }
     bool IsInitializedFor(ID3D12Device* device) const { return initialized_ && device_ == device; }
@@ -70,15 +85,19 @@ private:
         TextStyleConstants* mappedStyle = nullptr;
         D3D12_GPU_VIRTUAL_ADDRESS styleGpuAddress = 0;
 
-        Microsoft::WRL::ComPtr<ID3D12Resource> worldVertexBuffer;
-        TextVertex* mappedWorldVertices = nullptr;
-        D3D12_VERTEX_BUFFER_VIEW worldVertexView{};
-        Microsoft::WRL::ComPtr<ID3D12Resource> worldTransformBuffer;
-        TextTransformConstants* mappedWorldTransform = nullptr;
-        D3D12_GPU_VIRTUAL_ADDRESS worldTransformGpuAddress = 0;
-        Microsoft::WRL::ComPtr<ID3D12Resource> worldStyleBuffer;
-        TextStyleConstants* mappedWorldStyle = nullptr;
-        D3D12_GPU_VIRTUAL_ADDRESS worldStyleGpuAddress = 0;
+        // Scene and Game View each own separate mapped buffers/constants within this fence-protected frame slot.
+        struct WorldViewportResources
+        {
+            Microsoft::WRL::ComPtr<ID3D12Resource> vertexBuffer;
+            TextVertex* mappedVertices = nullptr;
+            D3D12_VERTEX_BUFFER_VIEW vertexView{};
+            Microsoft::WRL::ComPtr<ID3D12Resource> transformBuffer;
+            TextTransformConstants* mappedTransform = nullptr;
+            D3D12_GPU_VIRTUAL_ADDRESS transformGpuAddress = 0;
+            Microsoft::WRL::ComPtr<ID3D12Resource> styleBuffer;
+            TextStyleConstants* mappedStyle = nullptr;
+            D3D12_GPU_VIRTUAL_ADDRESS styleGpuAddress = 0;
+        } world[2];
     };
 
     struct WorldLabelBatch
@@ -87,6 +106,9 @@ private:
         size_t vertexCount = 0;
         DirectX::XMFLOAT3 worldPosition{};
         float worldScale = 0.02f;
+        uint32_t sourceInstanceId = 0;
+        bool visible = true;
+        bool sceneViewOnly = false;
     };
 
     bool EnsureFrameCapacity(UINT frameIndex, size_t requiredVertices);
